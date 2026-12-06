@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Panel } from "../components/ui/Panel";
 import { ErrorPanel, Identity, JsonEditor, Kpis, ResultLabel, RunButton, Table, show } from "../components/ui/Engine";
 import { ApiError, apiPost } from "../lib/api";
-import type { ModelValidationResponse } from "../lib/types";
+import { SYNTHETIC_LABEL, type ModelValidationResponse } from "../lib/types";
 import { useWorkspace } from "../state/Workspace";
 
 interface ModelNode {
@@ -17,16 +19,27 @@ interface ModelEdge {
   source_id: string;
   target_id: string;
   rule_type?: string;
-  delay?: number;
+  propagation_delay_steps?: number;
 }
 
 interface ScenarioEvent {
+  id: string;
+  event_type?: string;
+  target_ids?: string[];
+  start_step?: number;
+  duration_steps?: number;
+  damage_mode?: "TEMPORARY" | "PERSISTENT";
+  damage_effect?: {
+    remaining_capacity_bp?: number;
+  };
+  [key: string]: unknown;
+}
+
+interface ScenarioRepair {
   id?: string;
   target_id?: string;
-  node_id?: string;
-  step?: number;
-  damage_mode?: string;
-  magnitude_bp?: number;
+  start_step?: number;
+  duration_steps?: number;
   [key: string]: unknown;
 }
 
@@ -131,11 +144,12 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
             const y2 = dst.y + nodeH / 2;
             const midX = (x1 + x2) / 2;
             const midY = (y1 + y2) / 2 - 6;
+            const delay = e.propagation_delay_steps ?? 0;
             return (
               <g key={`${e.source_id}-${e.target_id}-${i}`}>
                 <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#00a67d" strokeWidth="1.75" markerEnd="url(#dag-arrow)" />
                 <text x={midX} y={midY} textAnchor="middle" fontSize="10" fill="#9aa4ad">
-                  {e.rule_type ?? "dep"}{e.delay ? ` (+${e.delay}s)` : ""}
+                  {e.rule_type ?? "dep"}{delay > 0 ? ` (+${delay}s)` : ""}
                 </text>
               </g>
             );
@@ -199,90 +213,104 @@ export function InfrastructurePage() {
 
   const validate = () => {
     if (!parsed.ok) {
-      setError(new ApiError(400, "INVALID_JSON", parsed.error));
+      setError(new ApiError(400, "INVALID_JSON", parsed.error, []));
       return;
     }
     setBusy(true);
     setError(null);
     apiPost<ModelValidationResponse>("/api/v1/models/validate", { model: parsed.data })
       .then((res) => setReport(res))
-      .catch((err: unknown) => setError(err instanceof ApiError ? err : new ApiError(0, "REQUEST_FAILED", String(err))))
+      .catch((err: unknown) => setError(err instanceof ApiError ? err : new ApiError(0, "REQUEST_FAILED", String(err), [])))
       .finally(() => setBusy(false));
   };
 
   return (
-    <section className="page">
-      <header className="page__header">
-        <div>
-          <h1>Infrastructure Model</h1>
-          <p>System-of-systems topology, node thresholds, backup posture, and directed dependency rules.</p>
-        </div>
-        <RunButton onClick={validate} busy={busy} label="Validate model" testId="validate-model-btn" />
-      </header>
-
-      <ErrorPanel error={error} />
-
-      {report && (
-        <div className="panel" style={{ marginBottom: "1rem" }}>
-          <ResultLabel label={report.label} />
-          <Identity items={[["Model Hash", report.model_hash], ["Status", report.valid ? "Valid" : "Invalid"]]} />
-        </div>
-      )}
-
-      <Kpis
-        items={[
-          { label: "Nodes", value: nodes.length, testId: "kpi-node-count" },
-          { label: "Edges", value: edges.length, testId: "kpi-edge-count" },
-          { label: "Backup Nodes", value: nodes.filter((n) => n.backup_enabled).length, testId: "kpi-backup-count" },
-        ]}
+    <div data-testid="page-infrastructure">
+      <PageHeader
+        eyebrow="INTERLOCK workspace"
+        title="Infrastructure Model"
+        description="System-of-systems topology, node thresholds, backup posture, and directed dependency rules."
       />
 
-      <TopologyDag nodes={nodes} edges={edges} />
+      <Panel
+        title="Topology & Validation"
+        testId="infrastructure-panel"
+        actions={<RunButton onClick={validate} busy={busy} label="Validate model" testId="validate-model-btn" />}
+      >
+        <ErrorPanel error={error} />
 
-      <h3>Infrastructure Nodes</h3>
-      <Table
-        testId="model-nodes-table"
-        head={["ID", "Name", "Kind", "Nominal (bp)", "Threshold (bp)", "Backup"]}
-        rows={nodes.map((n) => [
-          <strong key="id">{n.id}</strong>,
-          show(n.name ?? null),
-          show(n.kind ?? null),
-          show(n.nominal_capacity_bp ?? null),
-          show(n.operating_threshold_bp ?? null),
-          show(Boolean(n.backup_enabled)),
-        ])}
-      />
+        {report && (
+          <div style={{ marginBottom: "1rem" }}>
+            <ResultLabel label={SYNTHETIC_LABEL} />
+            <Identity
+              items={[
+                ["Model ID", report.model_id],
+                ["Evaluation Order", report.evaluation_order.join(" → ")],
+              ]}
+            />
+          </div>
+        )}
 
-      <h3 style={{ marginTop: "1.25rem" }}>Dependency Edges</h3>
-      <Table
-        testId="model-edges-table"
-        head={["Source → Target", "Rule Type", "Propagation Delay"]}
-        rows={edges.map((e) => [
-          <code key="edge">{e.source_id} → {e.target_id}</code>,
-          show(e.rule_type ?? null),
-          e.delay !== undefined ? `${e.delay} steps` : "0 steps",
-        ])}
-      />
+        <Kpis
+          items={[
+            { label: "Nodes", value: nodes.length, testId: "kpi-node-count" },
+            { label: "Edges", value: edges.length, testId: "kpi-edge-count" },
+            { label: "Backup Nodes", value: nodes.filter((n) => n.backup_enabled).length, testId: "kpi-backup-count" },
+          ]}
+        />
 
-      <details style={{ marginTop: "1.5rem" }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Advanced / Raw Model JSON</summary>
-        <div style={{ marginTop: "0.75rem" }}>
-          <JsonEditor inputKey="model" label="Infrastructure Model JSON" rows={16} />
-        </div>
-      </details>
-    </section>
+        <TopologyDag nodes={nodes} edges={edges} />
+      </Panel>
+
+      <Panel title="Infrastructure Nodes" testId="model-nodes-panel">
+        <Table
+          testId="model-nodes-table"
+          head={["ID", "Name", "Kind", "Nominal (bp)", "Threshold (bp)", "Backup"]}
+          rows={nodes.map((n) => [
+            <strong key="id">{n.id}</strong>,
+            show(n.name ?? null),
+            show(n.kind ?? null),
+            show(n.nominal_capacity_bp ?? null),
+            show(n.operating_threshold_bp ?? null),
+            show(Boolean(n.backup_enabled)),
+          ])}
+        />
+      </Panel>
+
+      <Panel title="Dependency Edges" testId="model-edges-panel">
+        <Table
+          testId="model-edges-table"
+          head={["Source → Target", "Rule Type", "Propagation Delay"]}
+          rows={edges.map((e) => [
+            <code key="edge">{e.source_id} → {e.target_id}</code>,
+            show(e.rule_type ?? null),
+            `${e.propagation_delay_steps ?? 0} steps`,
+          ])}
+        />
+      </Panel>
+
+      <Panel title="Advanced / Raw Model JSON" testId="model-raw-panel">
+        <details>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Toggle raw JSON editor</summary>
+          <div style={{ marginTop: "0.75rem" }}>
+            <JsonEditor inputKey="model" label="Infrastructure Model JSON" rows={16} />
+          </div>
+        </details>
+      </Panel>
+    </div>
   );
 }
 
 export function ScenariosPage() {
   const { texts, setText } = useWorkspace();
   const [newTarget, setNewTarget] = useState("PUMP");
-  const [newStep, setNewStep] = useState(1);
-  const [newMode, setNewMode] = useState("degrade");
-  const [newMag, setNewMag] = useState(5000);
+  const [newStartStep, setNewStartStep] = useState(1);
+  const [newDuration, setNewDuration] = useState(2);
+  const [newMode, setNewMode] = useState<"TEMPORARY" | "PERSISTENT">("TEMPORARY");
+  const [newRemainingCap, setNewRemainingCap] = useState(2000);
 
   const parsedScenario = useMemo(
-    () => safeParse<{ name?: string; horizon_steps?: number; events?: ScenarioEvent[]; repairs?: Record<string, unknown>[] }>(texts.scenario),
+    () => safeParse<{ name?: string; horizon_steps?: number; events?: ScenarioEvent[]; repairs?: ScenarioRepair[] }>(texts.scenario),
     [texts.scenario]
   );
 
@@ -296,10 +324,18 @@ export function ScenariosPage() {
 
   const addEvent = () => {
     const id = `EVT-${String(events.length + 1).padStart(2, "0")}`;
-    updateEvents([
-      ...events,
-      { id, target_id: newTarget.trim() || "SUB", step: Number(newStep) || 0, damage_mode: newMode, magnitude_bp: Number(newMag) || 0 },
-    ]);
+    const nextEvent: ScenarioEvent = {
+      id,
+      event_type: "CAPACITY_DEGRADATION",
+      target_ids: [newTarget.trim() || "SUB"],
+      start_step: Number(newStartStep) || 0,
+      duration_steps: Number(newDuration) || 1,
+      damage_mode: newMode,
+      damage_effect: {
+        remaining_capacity_bp: Number(newRemainingCap) || 0,
+      },
+    };
+    updateEvents([...events, nextEvent]);
   };
 
   const removeEvent = (index: number) => {
@@ -307,82 +343,97 @@ export function ScenariosPage() {
   };
 
   return (
-    <section className="page">
-      <header className="page__header">
-        <div>
-          <h1>Scenario Studio</h1>
-          <p>Configure exogenous shock events, target components, damage modes, and recovery schedules.</p>
-        </div>
-      </header>
-
-      <Kpis
-        items={[
-          { label: "Horizon Steps", value: parsedScenario.ok ? (parsedScenario.data.horizon_steps ?? "—") : "—", testId: "kpi-horizon" },
-          { label: "Shock Events", value: events.length, testId: "kpi-events" },
-          { label: "Scheduled Repairs", value: repairs.length, testId: "kpi-repairs" },
-        ]}
+    <div data-testid="page-scenarios">
+      <PageHeader
+        eyebrow="INTERLOCK workspace"
+        title="Scenario Studio"
+        description="Configure exogenous shock events, target components, damage modes, and recovery schedules."
       />
 
-      <h3 style={{ marginTop: "1rem" }}>Shock Events</h3>
-      <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", margin: "0.75rem 0" }}>
-        {events.map((ev, idx) => {
-          const target = ev.target_id ?? ev.node_id ?? "UNKNOWN";
-          return (
-            <div key={ev.id ?? idx} style={{ border: "1px solid #2c3135", borderRadius: "8px", padding: "0.75rem", background: "#14171a" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>{ev.id ?? `Event #${idx + 1}`}</strong>
-                <button type="button" className="button" style={{ padding: "0.2rem 0.5rem", fontSize: "0.75rem" }} onClick={() => removeEvent(idx)}>
-                  Remove
-                </button>
-              </div>
-              <p style={{ margin: "0.4rem 0 0", fontSize: "0.85rem", opacity: 0.85 }}>
-                Target: <code>{String(target)}</code> · Step: <strong>{ev.step ?? 0}</strong>
-              </p>
-              <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", opacity: 0.85 }}>
-                Mode: <code>{String(ev.damage_mode ?? "shock")}</code>
-                {ev.magnitude_bp !== undefined ? ` (${ev.magnitude_bp} bp)` : ""}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+      <Panel title="Scenario Overview" testId="scenario-overview-panel">
+        <Kpis
+          items={[
+            { label: "Horizon Steps", value: parsedScenario.ok ? (parsedScenario.data.horizon_steps ?? "—") : "—", testId: "kpi-horizon" },
+            { label: "Shock Events", value: events.length, testId: "kpi-events" },
+            { label: "Scheduled Repairs", value: repairs.length, testId: "kpi-repairs" },
+          ]}
+        />
+      </Panel>
 
-      {parsedScenario.ok && (
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", padding: "0.75rem", border: "1px dashed #3a4046", borderRadius: "8px", marginBottom: "1rem" }}>
-          <input value={newTarget} onChange={(e) => setNewTarget(e.target.value)} placeholder="Target Node ID" style={{ width: "120px" }} />
-          <input type="number" min={0} value={newStep} onChange={(e) => setNewStep(Number(e.target.value))} placeholder="Step" style={{ width: "80px" }} />
-          <select value={newMode} onChange={(e) => setNewMode(e.target.value)}>
-            <option value="fail">fail</option>
-            <option value="degrade">degrade</option>
-            <option value="offline">offline</option>
-          </select>
-          <input type="number" min={0} max={10000} step={500} value={newMag} onChange={(e) => setNewMag(Number(e.target.value))} placeholder="Magnitude (bp)" style={{ width: "120px" }} />
-          <button type="button" className="button" onClick={addEvent}>+ Add Shock Event</button>
+      <Panel title="Shock Events" testId="scenario-events-panel">
+        <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", marginBottom: "1rem" }}>
+          {events.map((ev, idx) => {
+            const targets = Array.isArray(ev.target_ids) ? ev.target_ids.join(", ") : "—";
+            const remCap = ev.damage_effect?.remaining_capacity_bp;
+            return (
+              <div key={ev.id ?? idx} style={{ border: "1px solid #2c3135", borderRadius: "8px", padding: "0.75rem", background: "#14171a" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>{ev.id ?? `Event #${idx + 1}`}</strong>
+                  <button type="button" className="button" style={{ padding: "0.2rem 0.5rem", fontSize: "0.75rem" }} onClick={() => removeEvent(idx)}>
+                    Remove
+                  </button>
+                </div>
+                <p style={{ margin: "0.4rem 0 0", fontSize: "0.85rem", opacity: 0.9 }}>
+                  Targets: <code>{targets}</code> · Start: <strong>t={ev.start_step ?? 0}</strong> ({ev.duration_steps ?? 1} steps)
+                </p>
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", opacity: 0.85 }}>
+                  Mode: <code>{ev.damage_mode ?? "TEMPORARY"}</code>
+                  {remCap !== undefined ? ` · Remaining: ${remCap} bp` : ""}
+                </p>
+              </div>
+            );
+          })}
         </div>
-      )}
+
+        {parsedScenario.ok && (
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", padding: "0.75rem", border: "1px dashed #3a4046", borderRadius: "8px" }}>
+            <input value={newTarget} onChange={(e) => setNewTarget(e.target.value)} placeholder="Target Node ID" style={{ width: "110px" }} />
+            <label style={{ fontSize: "0.8rem" }}>
+              Start:{" "}
+              <input type="number" min={0} value={newStartStep} onChange={(e) => setNewStartStep(Number(e.target.value))} style={{ width: "64px" }} />
+            </label>
+            <label style={{ fontSize: "0.8rem" }}>
+              Duration:{" "}
+              <input type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} style={{ width: "64px" }} />
+            </label>
+            <select value={newMode} onChange={(e) => setNewMode(e.target.value as "TEMPORARY" | "PERSISTENT")}>
+              <option value="TEMPORARY">TEMPORARY</option>
+              <option value="PERSISTENT">PERSISTENT</option>
+            </select>
+            <label style={{ fontSize: "0.8rem" }}>
+              Remaining bp:{" "}
+              <input type="number" min={0} max={10000} step={500} value={newRemainingCap} onChange={(e) => setNewRemainingCap(Number(e.target.value))} style={{ width: "90px" }} />
+            </label>
+            <button type="button" className="button" onClick={addEvent}>+ Add Shock Event</button>
+          </div>
+        )}
+      </Panel>
 
       {repairs.length > 0 && (
-        <>
-          <h3>Scheduled Repairs</h3>
+        <Panel title="Scheduled Repairs" testId="scenario-repairs-panel">
           <Table
             testId="scenario-repairs-table"
-            head={["Target", "Step", "Details"]}
-            rows={repairs.map((r) => [
-              <code key="t">{String(r.target_id ?? r.node_id ?? "—")}</code>,
-              show((r.step as number) ?? null),
+            head={["ID", "Target", "Start Step", "Duration", "Details"]}
+            rows={repairs.map((r, i) => [
+              <code key="id">{r.id ?? `REP-${i + 1}`}</code>,
+              <code key="t">{String(r.target_id ?? "—")}</code>,
+              show(r.start_step ?? null),
+              show(r.duration_steps ?? null),
               JSON.stringify(r),
             ])}
           />
-        </>
+        </Panel>
       )}
 
-      <details style={{ marginTop: "1.5rem" }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Advanced / Raw Scenario & Evidence JSON</summary>
-        <div style={{ display: "grid", gap: "1rem", marginTop: "0.75rem" }}>
-          <JsonEditor inputKey="scenario" label="Scenario JSON" rows={14} />
-          <JsonEditor inputKey="evidence" label="Evidence Register JSON" rows={12} />
-        </div>
-      </details>
-    </section>
+      <Panel title="Advanced / Raw Scenario & Evidence JSON" testId="scenario-raw-panel">
+        <details>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Toggle raw JSON editors</summary>
+          <div style={{ display: "grid", gap: "1rem", marginTop: "0.75rem" }}>
+            <JsonEditor inputKey="scenario" label="Scenario JSON" rows={14} />
+            <JsonEditor inputKey="evidence" label="Evidence Register JSON" rows={12} />
+          </div>
+        </details>
+      </Panel>
+    </div>
   );
 }
