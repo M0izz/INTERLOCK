@@ -9,7 +9,7 @@ ENGINE_DIR = Path(engine.__file__).parent
 FORBIDDEN = {
     "backend", "server", "fastapi", "starlette", "uvicorn", "pydantic",
     "motor", "pymongo", "sqlalchemy", "openai", "anthropic",
-    "emergentintegrations", "langchain",
+    "emergentintegrations", "langchain", "api",
 }
 
 
