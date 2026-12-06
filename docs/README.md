@@ -1,8 +1,8 @@
 # docs
 
-Project specifications live here. Planned:
+Project specifications:
 
-- `RULES.md` — the rules the simulation engine must follow.
-- `SEMANTICS.md` — the meaning of the engine's concepts, inputs and outputs.
+- [`RULES.md`](../RULES.md) (repository root): mandatory development rules.
+- [`engine/SEMANTICS.md`](../engine/SEMANTICS.md): simulation semantics and golden fixture.
 
 The engine (`/engine`) is implemented against these documents.
