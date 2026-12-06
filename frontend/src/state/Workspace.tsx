@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, apiGet } from "../lib/api";
+import { ApiError, apiGet, apiPost } from "../lib/api";
 import type {
   CounterfactualReport,
   EvidenceResponse,
@@ -38,7 +38,9 @@ const STORAGE_KEY = "interlock.workspace.inputs.v1";
 function storedTexts(): Record<InputKey, string> | null {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<Record<InputKey, string>>) } : null;
+    if (!raw) return null;
+    const parsed = { ...EMPTY, ...(JSON.parse(raw) as Partial<Record<InputKey, string>>) };
+    return parsed.model.trim() === "" ? null : parsed;
   } catch {
     return null;
   }
@@ -66,7 +68,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [exampleError, setExampleError] = useState<string | null>(null);
   const [results, setResults] = useState<Results>({});
 
-  const loadExample = useCallback(() => {
+const loadExample = useCallback(() => {
     setExampleState("loading");
     apiGet<ExampleResponse>("/api/v1/examples/flood-cascade")
       .then((ex) => {
@@ -81,6 +83,40 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setResults({});
         setExampleState("loaded");
         setExampleError(null);
+
+        Promise.allSettled([
+          apiPost<SimulationResponse>("/api/v1/simulations", {
+            model: ex.model,
+            scenario: ex.scenario,
+          }),
+          apiPost<KeystoneReport>("/api/v1/keystone", {
+            model: ex.model,
+            scenario: ex.scenario,
+          }),
+          apiPost<EvidenceResponse>("/api/v1/evidence", {
+            model: ex.model,
+            scenario: ex.scenario,
+            evidence: ex.evidence,
+          }),
+          apiPost<CounterfactualReport>("/api/v1/counterfactuals", {
+            model: ex.model,
+            scenario: ex.scenario,
+            counterfactuals: ex.counterfactuals,
+          }),
+          apiPost<OptimizationReport>("/api/v1/optimizations", {
+            model: ex.model,
+            scenario: ex.scenario,
+            optimization: ex.optimization,
+          }),
+        ]).then(([sim, key, ev, cf, opt]) => {
+          setResults({
+            simulation: sim.status === "fulfilled" ? sim.value : undefined,
+            keystone: key.status === "fulfilled" ? key.value : undefined,
+            evidence: ev.status === "fulfilled" ? ev.value : undefined,
+            counterfactuals: cf.status === "fulfilled" ? cf.value : undefined,
+            optimization: opt.status === "fulfilled" ? opt.value : undefined,
+          });
+        });
       })
       .catch((err: unknown) => {
         setExampleState("failed");
@@ -93,12 +129,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [initial, loadExample]);
 
   useEffect(() => {
+    if (exampleState !== "loaded" || texts.model.trim() === "") return;
     try {
       window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(texts));
     } catch {
       /* storage unavailable: editors still work for this page view */
     }
-  }, [texts]);
+  }, [texts, exampleState]);
 
   const value = useMemo<WorkspaceValue>(
     () => ({
