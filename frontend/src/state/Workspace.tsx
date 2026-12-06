@@ -18,9 +18,9 @@ export class InputParseError extends Error {
   }
 }
 
-export function parseInput(key: InputKey, raw: string): unknown {
+export function parseInput(texts: Record<InputKey, string>, key: InputKey): unknown {
   try {
-    return JSON.parse(raw);
+    return JSON.parse(texts[key]);
   } catch (err) {
     throw new InputParseError(key, err instanceof Error ? err.message : String(err));
   }
