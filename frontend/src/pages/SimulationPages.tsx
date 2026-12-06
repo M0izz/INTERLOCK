@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiPost } from "../lib/api";
 import type { SimulationResponse } from "../lib/types";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { ErrorPanel, Identity, Kpis, ResultLabel, RunButton, Table, show } from "../components/ui/Engine";
 import { TopologyDag } from "./InputPages";
+import { CausalChain, FixtureNotice, StepScrubber, ancestorsOf, clampStep, nodeStepAt, severityOf, useView } from "../components/dashboard/Fixture";
+import { DependencyGraph } from "../components/graph/DependencyGraph";
+import { formatBp } from "../data/floodFixture";
 import { useRunner } from "../hooks/useRunner";
 import { useWorkspace } from "../state/Workspace";
 
@@ -16,53 +19,6 @@ const NODE_COLORS = [
   "#a855f7",
   "#06b6d4",
 ];
-
-function StatusPill({ state }: { state: string }) {
-  const s = state.toUpperCase();
-  const color =
-    s === "FAILED" || s === "EXHAUSTED"
-      ? "var(--color-critical, #ef4444)"
-      : s === "DEGRADED" || s === "ACTIVE"
-        ? "var(--color-warning, #f59e0b)"
-        : "var(--color-healthy, #10b981)";
-
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "0.15rem 0.5rem",
-        borderRadius: "999px",
-        fontSize: "0.75rem",
-        fontWeight: 700,
-        fontFamily: "var(--font-sans, inherit)",
-        color,
-        border: `1px solid ${color}`,
-        background: "var(--color-surface-1)",
-      }}
-    >
-      {s}
-    </span>
-  );
-}
-
-function CapacityBar({ bp }: { bp: number }) {
-  const pct = Math.min(100, Math.max(0, Math.round((bp / 10000) * 100)));
-  const fill =
-    pct === 0
-      ? "var(--color-critical, #ef4444)"
-      : pct < 100
-        ? "var(--color-warning, #f59e0b)"
-        : "var(--color-healthy, #10b981)";
-
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: "115px" }}>
-      <div style={{ flex: 1, height: "6px", borderRadius: "3px", background: "var(--color-border)", overflow: "hidden" }}>
-        <div style={{ width: `${pct}%`, height: "100%", background: fill }} />
-      </div>
-      <span style={{ fontSize: "0.8rem", fontWeight: 600, minWidth: "36px", textAlign: "right" }}>{pct}%</span>
-    </div>
-  );
-}
 
 function CapacityAndLossCharts({ sim }: { sim: SimulationResponse }) {
   const [hiddenNodes, setHiddenNodes] = useState<Record<string, boolean>>({});
@@ -365,6 +321,20 @@ export function SimulationsPage() {
     }
   }, [texts.model]);
 
+  const parsedScenario = useMemo(() => {
+    try {
+      return JSON.parse(texts.scenario) as unknown;
+    } catch {
+      return undefined;
+    }
+  }, [texts.scenario]);
+  const view = useView({ sim, model: parsedModel, scenario: parsedScenario });
+  const step = clampStep(view, selectedStep);
+  const pickStep = useCallback((t: number) => {
+    setPlaying(false);
+    setSelectedStep(t);
+  }, []);
+
   const liveStates = useMemo(() => {
     if (!sim) return undefined;
     const stepObj = sim.result.steps.find((s) => s.step === selectedStep) ?? sim.result.steps[0];
@@ -377,7 +347,7 @@ export function SimulationsPage() {
   }, [sim, selectedStep]);
 
   return (
-    <div data-testid="page-simulations">
+    <div className="page" data-testid="page-simulations">
       <PageHeader
         eyebrow="INTERLOCK workspace"
         title="Simulations"
@@ -456,23 +426,53 @@ export function SimulationsPage() {
             />
           </Panel>
 
-          <Panel title="Node States per Step" testId="node-states-panel">
-            <Table
-              testId="node-states-table"
-              head={["Step", "Node", "Capacity", "Status", "Dependency", "Damage", "Backup", "Endurance"]}
-              rows={sim.result.steps.flatMap((s) =>
-                s.nodes.map((n) => [
-                  `t=${s.step}`,
-                  <strong key="node">{n.node_id}</strong>,
-                  <CapacityBar key="cap" bp={n.capacity_bp} />,
-                  <StatusPill key="st" state={n.operating_state} />,
-                  `${Math.round(n.dependency_bp / 100)}%`,
-                  `${Math.round(n.damage_level_bp / 100)}%`,
-                  <StatusPill key="bk" state={n.backup_state} />,
-                  show(n.backup_remaining_endurance_steps),
-                ]),
-              )}
-            />
+          <Panel eyebrow="Engine output" title="State matrix" testId="runs-matrix-panel">
+            <div className="table-wrap">
+              <table className="matrix" data-testid="runs-state-matrix">
+                <thead>
+                  <tr>
+                    <th>Node</th>
+                    {view.steps.map((s) => (
+                      <th key={s.t} data-current={s.t === step}>t{s.t}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.nodes.map((n) => (
+                    <tr key={n.id}>
+                      <th scope="row"><code>{n.id}</code></th>
+                      {view.steps.map((s) => {
+                        const cell = nodeStepAt(view, n.id, s.t);
+                        return (
+                          <td key={s.t} data-severity={severityOf(cell)} data-current={s.t === step} data-testid={`matrix-${n.id}-${s.t}`}>
+                            <span className="matrix__value">{formatBp(cell.capacity)}</span>
+                            <span className="matrix__state">{cell.state}</span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  <tr className="matrix__metric">
+                    <th scope="row">L(t)</th>
+                    {view.steps.map((s) => <td key={s.t}>{s.loss === null ? "—" : formatBp(s.loss)}</td>)}
+                  </tr>
+                  <tr className="matrix__metric">
+                    <th scope="row">L_total</th>
+                    {view.steps.map((s) => <td key={s.t}>{s.cumulative === null ? "—" : formatBp(s.cumulative)}</td>)}
+                  </tr>
+                  {view.nodes.filter((n) => n.backup.enabled).map((n) => (
+                    <tr className="matrix__metric" key={n.id}>
+                      <th scope="row">{n.id} backup</th>
+                      {view.steps.map((s) => {
+                        const cell = nodeStepAt(view, n.id, s.t);
+                        return <td key={s.t}>{cell.backupState} · {show(cell.backupEndurance)}</td>;
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <StepScrubber step={step} onChange={pickStep} sim={sim} model={parsedModel} scenario={parsedScenario} />
           </Panel>
         </>
       )}
@@ -481,42 +481,96 @@ export function SimulationsPage() {
 }
 
 export function CausalExplorerPage() {
-  const sim = useWorkspace().results.simulation;
+  const { texts, results, setResult } = useWorkspace();
+  const { busy, error, run } = useRunner();
+  const sim = results.simulation;
+  const simulate = () =>
+    run(
+      (input) =>
+        apiPost<SimulationResponse>("/api/v1/simulations", {
+          model: input("model"),
+          scenario: input("scenario"),
+          evidence: input("evidence"),
+        }),
+      (r) => setResult("simulation", r),
+    );
+
+  const model = useMemo(() => {
+    try {
+      return JSON.parse(texts.model) as unknown;
+    } catch {
+      return undefined;
+    }
+  }, [texts.model]);
+  const scenario = useMemo(() => {
+    try {
+      return JSON.parse(texts.scenario) as unknown;
+    } catch {
+      return undefined;
+    }
+  }, [texts.scenario]);
+  const live = { sim, model, scenario };
+  const view = useView(live);
+
+  const [activeId, setActiveId] = useState<string | null>(null);
+  // Selected record, or the last record of the run until one is picked.
+  const active = view.records.find((r) => r.id === activeId) ?? view.records[view.records.length - 1];
+  // Ancestors are derived from parent_record_ids of the records being shown.
+  const ancestors = useMemo(() => (active ? ancestorsOf(view.records, active.id) : new Set<string>()), [view.records, active]);
 
   return (
-    <div data-testid="page-causal-explorer">
+    <div className="page" data-testid="page-causal-explorer">
       <PageHeader
         eyebrow="INTERLOCK workspace"
         title="Causal Explorer"
-        description="Causal propagation graph and transition records produced by the engine for the latest simulation."
+        description="Causal records of the latest simulation, parents before children. Select a record to trace its ancestors back to the triggering event."
       />
+      <FixtureNotice sim={sim} />
 
-      <Panel title="Causal Propagation" testId="causal-records-panel">
-        {!sim ? (
-          <p className="muted">Run a simulation first.</p>
-        ) : (
-          <>
-            <ResultLabel label={sim.label} />
-            <CausalChainGraph sim={sim} />
-            <Table
-              testId="causal-records-table"
-              head={["Record", "Step", "Node", "Transition", "Explanation", "Parents", "Events", "Edges"]}
-              rows={sim.result.steps.flatMap((s) =>
-                s.records.map((r) => [
-                  <code key="id">{r.record_id}</code>,
-                  `t=${r.step}`,
-                  <strong key="n">{r.node_id}</strong>,
-                  <StatusPill key="tr" state={r.transition_type} />,
-                  r.explanation_code,
-                  r.parent_record_ids.join(", ") || "—",
-                  r.triggering_event_ids.join(", ") || "—",
-                  r.dependency_edge_ids.join(", ") || "—",
-                ]),
-              )}
-            />
-          </>
-        )}
+      <Panel
+        title="Causal Propagation"
+        testId="causal-propagation-panel"
+        actions={<RunButton onClick={simulate} busy={busy} label="Run simulation" testId="run-simulation-btn" />}
+      >
+        <ErrorPanel error={error} />
+        {sim ? <CausalChainGraph sim={sim} /> : <p className="muted">Showing the reference fixture until a simulation has run.</p>}
       </Panel>
+
+      <div className="explorer">
+        <Panel eyebrow={`${view.records.length} records`} title="Records · causal order" testId="causal-records-panel">
+          <CausalChain records={view.records} activeId={active?.id} highlight={ancestors} onSelect={(r) => setActiveId(r.id)} testId="causal-explorer-chain" />
+        </Panel>
+        {active && (
+          <div className="explorer__side">
+            <Panel eyebrow="Selected record" title={active.id} testId="causal-detail-panel">
+              <dl className="kv kv--wide">
+                <div><dt>Type</dt><dd>{active.type}</dd></div>
+                <div><dt>Step · node</dt><dd>t{active.step} · {active.nodeId}</dd></div>
+                <div><dt>Change</dt><dd>{active.change}</dd></div>
+                <div><dt>Rule type</dt><dd>{active.ruleType ?? "null"}</dd></div>
+                <div><dt>Parents</dt><dd>{active.parents.join(", ") || "—"}</dd></div>
+                <div><dt>Edges</dt><dd>{active.edges.join(", ") || "—"}</dd></div>
+                <div><dt>Triggering event</dt><dd>{active.triggeringEvents.join(", ") || "—"}</dd></div>
+                <div><dt>Explanation code</dt><dd>{active.code}</dd></div>
+              </dl>
+              <div className="trace" data-testid="causal-ancestor-trace">
+                <span className="overline">Ancestor trace · {ancestors.size} records</span>
+                <ol>
+                  {view.records.filter((r) => ancestors.has(r.id) || r.id === active.id).map((r) => (
+                    <li key={r.id} data-self={r.id === active.id}>
+                      <code>{r.id}</code>
+                      <span className="mono-muted">{r.type}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </Panel>
+            <Panel eyebrow="Location" title={`Graph at t${active.step}`} testId="causal-graph-panel">
+              <DependencyGraph step={active.step} selectedId={active.nodeId} testId="causal-graph" {...live} />
+            </Panel>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
