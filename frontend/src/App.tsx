@@ -1,25 +1,18 @@
-import { useEffect, useState } from "react";
-
-// Mirrors HealthResponse in backend/server.py.
-interface HealthResponse {
-  status: string;
-}
+import { Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/layout/AppShell";
+import { NAV_SECTIONS } from "./config/navigation";
+import NotFound from "./pages/NotFound";
+import SectionPage from "./pages/SectionPage";
 
 export default function App() {
-  const [apiStatus, setApiStatus] = useState("checking…");
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((res) => (res.ok ? (res.json() as Promise<HealthResponse>) : Promise.reject(res.status)))
-      .then((body) => setApiStatus(body.status))
-      .catch(() => setApiStatus("unreachable"));
-  }, []);
-
   return (
-    <main>
-      <h1 data-testid="app-title">INTERLOCK</h1>
-      <p>Infrastructure Resilience Intelligence Platform</p>
-      <p data-testid="api-status">API: {apiStatus}</p>
-    </main>
+    <Routes>
+      <Route element={<AppShell />}>
+        {NAV_SECTIONS.map((section) => (
+          <Route key={section.id} path={section.path} element={<SectionPage section={section} />} />
+        ))}
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
   );
 }
