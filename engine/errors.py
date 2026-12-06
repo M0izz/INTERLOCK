@@ -34,6 +34,18 @@ class EvaluationInputError(_IssuesError):
     """Inputs supplied to dependency evaluation are missing or invalid."""
 
 
+class AnalysisInputError(_IssuesError):
+    """Inputs to metrics, keystone or counterfactual analysis are invalid."""
+
+
+class IncompatibleComparisonError(_IssuesError):
+    """Two runs cannot be compared: horizons, graphs, initial conditions or service definitions differ."""
+
+
+class KeystoneInvariantError(RuntimeError):
+    """A keystone score was negative, which v1 semantics rule out. Indicates an engine defect."""
+
+
 class CycleError(ValueError):
     """The dependency graph contains a cycle. `cycle` lists it in dependency
     direction, starting and ending at the smallest node ID."""

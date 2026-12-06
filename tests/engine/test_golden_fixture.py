@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from engine import RESULT_LABEL, canonical_json, run_simulation
+from engine import RESULT_LABEL, analyze_run, canonical_json, parse_scenario, run_simulation, validate_model
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "flood_expected.json"
 
@@ -65,3 +65,10 @@ def test_canonical_json_is_stable(fixture):
     second = canonical_json(run_simulation(fixture["model"], fixture["scenario"]))
     assert first == second
     assert json.loads(first)["steps"][3]["records"][0]["record_id"] == "R-3-HOSP-1"
+
+
+def test_service_metrics_match_section_18_6(fixture):
+    graph = validate_model(fixture["model"])
+    run = analyze_run(graph, parse_scenario(fixture["scenario"], graph))
+    assert run.metrics.to_canonical() == fixture["expected"]["metrics"]
+    assert run.metrics.total_service_loss == 60000

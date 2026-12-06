@@ -83,3 +83,11 @@ def make_repair(repair_id, target, start, duration, restoration, cost=0):
         "restoration_capacity_bp": restoration,
         "cost": cost,
     }
+
+
+def make_scenario(horizon, events=(), repairs=()):
+    return {"horizon_steps": horizon, "events": list(events), "repairs": list(repairs)}
+
+
+def make_model(nodes, edges=()):
+    return {"nodes": list(nodes), "edges": list(edges)}
