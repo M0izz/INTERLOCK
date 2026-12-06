@@ -1,0 +1,244 @@
+{
+  "label": "SIMULATED — SYNTHETIC INFRASTRUCTURE MODEL",
+  "description": "Synthetic flood cascade from engine/SEMANTICS.md §18 (inputs only). Not real infrastructure data.",
+  "model": {
+    "nodes": [
+      {
+        "id": "GRID",
+        "name": "Grid supply",
+        "kind": "SOURCE",
+        "nominal_capacity_bp": 10000,
+        "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 1000,
+        "operating_threshold_bp": 8000,
+        "service_weight": 0,
+        "backup_enabled": false,
+        "backup_capacity_bp": 0,
+        "backup_endurance_steps": 0,
+        "backup_activation_threshold_bp": 0,
+        "repairable": true,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "SUB",
+        "name": "Substation",
+        "kind": "ASSET",
+        "nominal_capacity_bp": 10000,
+        "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 1000,
+        "operating_threshold_bp": 8000,
+        "service_weight": 0,
+        "backup_enabled": false,
+        "backup_capacity_bp": 0,
+        "backup_endurance_steps": 0,
+        "backup_activation_threshold_bp": 0,
+        "repairable": true,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "PUMP",
+        "name": "Water pump",
+        "kind": "ASSET",
+        "nominal_capacity_bp": 10000,
+        "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 1000,
+        "operating_threshold_bp": 8000,
+        "service_weight": 0,
+        "backup_enabled": true,
+        "backup_capacity_bp": 10000,
+        "backup_endurance_steps": 2,
+        "backup_activation_threshold_bp": 10000,
+        "repairable": true,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "WATER",
+        "name": "Water service",
+        "kind": "SERVICE",
+        "nominal_capacity_bp": 10000,
+        "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 2000,
+        "operating_threshold_bp": 8000,
+        "service_weight": 1,
+        "backup_enabled": false,
+        "backup_capacity_bp": 0,
+        "backup_endurance_steps": 0,
+        "backup_activation_threshold_bp": 0,
+        "repairable": true,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "HOSP",
+        "name": "Hospital service",
+        "kind": "FACILITY",
+        "nominal_capacity_bp": 10000,
+        "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 3000,
+        "operating_threshold_bp": 8000,
+        "service_weight": 2,
+        "backup_enabled": false,
+        "backup_capacity_bp": 0,
+        "backup_endurance_steps": 0,
+        "backup_activation_threshold_bp": 0,
+        "repairable": true,
+        "evidence_status": "SYNTHETIC"
+      }
+    ],
+    "edges": [
+      {
+        "id": "E1",
+        "source_id": "GRID",
+        "target_id": "SUB",
+        "rule_type": "CAPACITY_RATIO",
+        "input_group": "G1",
+        "weight": 1,
+        "required_capacity_bp": 10000,
+        "propagation_delay_steps": 0,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "E2",
+        "source_id": "SUB",
+        "target_id": "PUMP",
+        "rule_type": "CAPACITY_RATIO",
+        "input_group": "G1",
+        "weight": 1,
+        "required_capacity_bp": 10000,
+        "propagation_delay_steps": 0,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "E3",
+        "source_id": "PUMP",
+        "target_id": "WATER",
+        "rule_type": "CAPACITY_RATIO",
+        "input_group": "G1",
+        "weight": 1,
+        "required_capacity_bp": 10000,
+        "propagation_delay_steps": 0,
+        "evidence_status": "SYNTHETIC"
+      },
+      {
+        "id": "E4",
+        "source_id": "WATER",
+        "target_id": "HOSP",
+        "rule_type": "CAPACITY_RATIO",
+        "input_group": "G1",
+        "weight": 1,
+        "required_capacity_bp": 10000,
+        "propagation_delay_steps": 0,
+        "evidence_status": "SYNTHETIC"
+      }
+    ]
+  },
+  "scenario": {
+    "horizon_steps": 4,
+    "events": [
+      {
+        "id": "FLOOD-01",
+        "event_type": "FLOOD",
+        "start_step": 1,
+        "duration_steps": 1,
+        "target_ids": [
+          "SUB"
+        ],
+        "damage_effect": {
+          "remaining_capacity_bp": 0
+        },
+        "damage_mode": "PERSISTENT"
+      }
+    ],
+    "repairs": []
+  },
+  "evidence": {
+    "claims": [
+      {
+        "id": "C-FLOOD-DEPTH",
+        "subject_type": "EVENT",
+        "subject_id": "FLOOD-01",
+        "status": "ASSUMED",
+        "references": [],
+        "note": "Synthetic assumption: substation flooded to 0 bp from step 1."
+      }
+    ],
+    "gaps": [
+      {
+        "id": "G-PUMP-FUEL",
+        "subject_type": "NODE",
+        "subject_id": "PUMP",
+        "reason": "COLLECTION_FAILED",
+        "note": "Synthetic example: backup fuel log not collected."
+      }
+    ]
+  },
+  "counterfactuals": [
+    {
+      "id": "CF-NO-FLOOD",
+      "modifications": [
+        {
+          "op": "remove_event",
+          "event_id": "FLOOD-01"
+        }
+      ]
+    },
+    {
+      "id": "CF-PARTIAL-FLOOD",
+      "modifications": [
+        {
+          "op": "change_event",
+          "event_id": "FLOOD-01",
+          "changes": {
+            "remaining_capacity_bp": 5000
+          }
+        }
+      ]
+    },
+    {
+      "id": "CF-PUMP-ENDURANCE-4",
+      "modifications": [
+        {
+          "op": "change_backup_endurance",
+          "node_id": "PUMP",
+          "backup_endurance_steps": 4
+        }
+      ]
+    }
+  ],
+  "optimization": {
+    "budget": 500,
+    "candidates": [
+      {
+        "id": "REP-SUB-EARLY",
+        "type": "REPAIR",
+        "cost": 500,
+        "target_id": "SUB",
+        "start_step": 1,
+        "duration_steps": 2,
+        "restoration_capacity_bp": 10000
+      },
+      {
+        "id": "REP-SUB-LATE",
+        "type": "REPAIR",
+        "cost": 200,
+        "target_id": "SUB",
+        "start_step": 2,
+        "duration_steps": 2,
+        "restoration_capacity_bp": 10000
+      },
+      {
+        "id": "END-PUMP-4",
+        "type": "BACKUP_ENDURANCE_EXTENSION",
+        "cost": 300,
+        "node_id": "PUMP",
+        "backup_endurance_steps": 4
+      },
+      {
+        "id": "END-PUMP-3",
+        "type": "BACKUP_ENDURANCE_EXTENSION",
+        "cost": 100,
+        "node_id": "PUMP",
+        "backup_endurance_steps": 3
+      }
+    ]
+  }
+}

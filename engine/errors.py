@@ -38,12 +38,16 @@ class AnalysisInputError(_IssuesError):
     """Inputs to metrics, keystone or counterfactual analysis are invalid."""
 
 
+class EvidenceValidationError(_IssuesError):
+    """The evidence register is malformed or a VERIFIED claim lacks a documented reference."""
+
+
 class IncompatibleComparisonError(_IssuesError):
     """Two runs cannot be compared: horizons, graphs, initial conditions or service definitions differ."""
 
 
 class KeystoneInvariantError(RuntimeError):
-    """A keystone score was negative, which v1 semantics rule out. Indicates an engine defect."""
+    """Retained for interface compatibility only; no longer raised. Negative keystone scores are valid (§16)."""
 
 
 class CycleError(ValueError):

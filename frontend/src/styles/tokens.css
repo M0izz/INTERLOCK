@@ -80,4 +80,21 @@
   --sidebar-w: 228px;
   --sidebar-w-collapsed: 64px;
   --content-max: 1480px;
+
+  /* Aliases used by the engine-backed pages (names from the previous token set). */
+  --space-xs: var(--space-1);
+  --space-sm: var(--space-2);
+  --space-md: var(--space-3);
+  --space-lg: var(--space-4);
+  --space-xl: var(--space-6);
+  --color-text-strong: #ffffff;
+  --color-panel-raised: var(--color-surface-2);
+  --color-hover: var(--color-surface-2);
+  --color-ok-text: var(--color-healthy);
+  --color-error-bg: var(--color-critical-bg);
+  --color-error-text: var(--color-critical);
+  --color-synthetic-text: var(--color-ice);
+  --text-caption: 0.78rem;
+  --tracking-wide: 0.05em;
+  --tracking-wider: 0.1em;
 }

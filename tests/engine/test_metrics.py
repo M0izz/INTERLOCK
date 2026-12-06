@@ -155,3 +155,32 @@ def test_analyzed_run_identity_is_stable_and_input_sensitive():
     assert a.run_id == b.run_id and a.result_hash == b.result_hash and a.run_id.startswith("RUN-")
     assert c.run_id != a.run_id and c.result_hash != a.result_hash
     assert canonical_json(a.to_canonical()) == canonical_json(b.to_canonical())
+
+
+def test_same_node_ids_but_different_model_is_rejected():
+    # Identical node IDs, one threshold differs: a result is tied to the exact model, not to matching IDs.
+    graph = validate_model(make_model([make_node("S", kind="SERVICE", service_weight=1)]))
+    other = validate_model(make_model([make_node("S", kind="SERVICE", service_weight=1, failure_threshold_bp=2000)]))
+    result = simulate(other, parse_scenario(make_scenario(1), other))
+    with pytest.raises(AnalysisInputError) as error:
+        compute_service_metrics(graph, result)
+    assert (error.value.issues[0].path, error.value.issues[0].code) == ("result.model_id", "model_mismatch")
+    assert compute_service_metrics(other, result).total_service_loss == 0
+
+
+def test_run_identity_covers_documented_inputs():
+    from engine import model_id, result_hash, run_id
+
+    graph = validate_model(make_model([make_node("S", kind="SERVICE", service_weight=1)]))
+    heavier = validate_model(make_model([make_node("S", kind="SERVICE", service_weight=2)]))
+    scenario = parse_scenario(make_scenario(2), graph)
+    base = run_id(graph, scenario)
+    assert run_id(heavier, scenario) != base  # model
+    assert run_id(graph, parse_scenario(make_scenario(2, [make_event("E", ["S"], 1, 1, 0)]), graph)) != base  # scenario
+    assert run_id(graph, parse_scenario(make_scenario(3), graph)) != base  # configuration (horizon)
+    assert run_id(graph, scenario, [{"op": "remove_event", "event_id": "X"}]) != base  # interventions
+    assert run_id(graph, scenario) == base and run_id(graph, scenario, []) == base
+    result = simulate(graph, scenario)
+    assert result.model_id == model_id(graph) != model_id(heavier)
+    assert result_hash(result) == result_hash(simulate(graph, scenario))
+    assert canonical_json(result).count('"model_id"') == 1
