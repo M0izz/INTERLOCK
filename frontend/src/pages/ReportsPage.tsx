@@ -163,3 +163,40 @@ export default function ReportsPage() {
                 { label: "Keystone nodes", value: ks ? ks.entries.length : "—", testId: "rep-kpi-keystone" },
                 { label: "Evidence verified", value: ev ? `${ev.evidence.coverage.verified}/${ev.evidence.coverage.total_subjects}` : "—", testId: "rep-kpi-evidence" },
               ]}
+            />
+          </>
+        ) : (
+          <p className="muted">No simulation run yet.</p>
+        )}
+      </Panel>
+
+      {ks && (
+        <Panel title="Keystone Summary" testId="reports-keystone-panel">
+          <Table
+            testId="reports-keystone-table"
+            head={["rank", "node", "kind", "K", "class"]}
+            rows={ks.entries.map((e) => [e.rank, e.node_id, e.node_kind, e.impact_score, e.impact_class])}
+          />
+        </Panel>
+      )}
+
+      <Panel title="Generated Markdown Preview" testId="reports-preview-panel">
+        <pre
+          style={{
+            margin: 0,
+            padding: "0.85rem",
+            borderRadius: "6px",
+            background: "#14171a",
+            border: "1px solid #2c3135",
+            fontSize: "0.82rem",
+            lineHeight: 1.5,
+            overflowX: "auto",
+            whiteSpace: "pre-wrap",
+          }}
+        >
+          {markdownReport}
+        </pre>
+      </Panel>
+    </div>
+  );
+}
