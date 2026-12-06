@@ -18,7 +18,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "overview",
     label: "Overview",
-    path: "/",
+    path: "/app",
     icon: "overview",
     summary:
       "Entry point to the platform. It will summarise the active infrastructure model, scenario and most recent simulation run once those exist.",
@@ -33,7 +33,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "infrastructure",
     label: "Infrastructure Model",
-    path: "/infrastructure",
+    path: "/app/infrastructure",
     icon: "model",
     summary:
       "Inspect the dependency graph: nodes, directed dependency edges and the rules that combine them.",
@@ -50,7 +50,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "scenarios",
     label: "Scenario Studio",
-    path: "/scenarios",
+    path: "/app/scenarios",
     icon: "scenario",
     summary:
       "Author scenarios: the scheduled disruptions and repair actions applied to a model over a fixed horizon.",
@@ -67,7 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "simulations",
     label: "Simulation Runs",
-    path: "/simulations",
+    path: "/app/simulations",
     icon: "runs",
     summary:
       "Execute the deterministic engine and review each committed step snapshot exactly as the engine produced it.",
@@ -83,7 +83,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "causal-explorer",
     label: "Causal Explorer",
-    path: "/causal-explorer",
+    path: "/app/causal-explorer",
     icon: "causal",
     summary:
       "Trace why each transition happened by following engine-produced causal records and their parent links.",
@@ -99,7 +99,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "decision-lab",
     label: "Decision Lab",
-    path: "/decision-lab",
+    path: "/app/decision-lab",
     icon: "decision",
     summary:
       "Compare interventions through model-based counterfactual runs against a baseline.",
@@ -114,7 +114,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "keystone-analysis",
     label: "Keystone Analysis",
-    path: "/keystone-analysis",
+    path: "/app/keystone-analysis",
     icon: "keystone",
     summary:
       "Rank nodes by the simulated service impact of a controlled failure injection, not by graph centrality.",
@@ -129,7 +129,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "evidence-sensitivity",
     label: "Evidence & Sensitivity",
-    path: "/evidence-sensitivity",
+    path: "/app/evidence-sensitivity",
     icon: "evidence",
     summary:
       "Review the evidence behind model parameters and how results depend on declared assumptions.",
@@ -144,7 +144,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "reports",
     label: "Reports",
-    path: "/reports",
+    path: "/app/reports",
     icon: "reports",
     summary:
       "Export engine results for review, always carrying the synthetic-model label and reproducibility hashes.",

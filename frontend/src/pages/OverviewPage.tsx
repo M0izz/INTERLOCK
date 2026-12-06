@@ -62,7 +62,7 @@ export default function OverviewPage() {
         {sim ? (
           <Identity items={[["run_id", sim.run_id], ["result_hash", sim.result_hash], ["model_id", sim.result.model_id]]} />
         ) : (
-          <p className="muted">No run yet. <Link className="text-link" to="/simulations" data-testid="go-simulations-link">Run a simulation</Link>.</p>
+          <p className="muted">No run yet. <Link className="text-link" to="/app/simulations" data-testid="go-simulations-link">Run a simulation</Link>.</p>
         )}
       </Panel>
     </div>

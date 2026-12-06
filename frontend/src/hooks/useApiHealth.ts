@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
-// Mirrors HealthResponse in backend/api/schemas.py.
+// Mirrors HealthResponse in backend/api/schemas.py: "ok", or "degraded" when the API is up
+// but the engine package cannot be imported. Only the top-level status is read here.
 interface HealthResponse {
-  status: string;
+  status: "ok" | "degraded";
 }
 
-export type ApiHealthState = "checking" | "online" | "unreachable";
+export type ApiHealthState = "checking" | "online" | "degraded" | "unreachable";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -14,7 +15,9 @@ async function fetchHealth(signal: AbortSignal): Promise<ApiHealthState> {
     const res = await fetch("/api/health", { signal });
     if (!res.ok) return "unreachable";
     const body = (await res.json()) as HealthResponse;
-    return body.status === "ok" ? "online" : "unreachable";
+    if (body.status === "ok") return "online";
+    if (body.status === "degraded") return "degraded";
+    return "unreachable";
   } catch {
     return "unreachable";
   }

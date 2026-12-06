@@ -69,6 +69,9 @@ const PATHS = {
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   collapse: <path d="m14.5 7-5 5 5 5" />,
+  play: <path d="M8 5.5v13l10.5-6.5z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
+  arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
@@ -101,8 +104,8 @@ export function Icon({ name, size = 18 }: IconProps) {
 export function BrandMark({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-      <rect x="2.5" y="7" width="12" height="10" rx="5" stroke="#3b82f6" strokeWidth={2} />
-      <rect x="9.5" y="7" width="12" height="10" rx="5" stroke="#e2e8f0" strokeWidth={2} />
+      <rect x="2.5" y="7" width="12" height="10" rx="5" stroke="#344CFF" strokeWidth={2} />
+      <rect x="9.5" y="7" width="12" height="10" rx="5" stroke="#EDEDF2" strokeWidth={2} />
     </svg>
   );
 }
