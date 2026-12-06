@@ -128,11 +128,11 @@ export default function ReportsPage() {
       <PageHeader
         eyebrow="INTERLOCK workspace"
         title="Resilience Reports"
-        description="Consolidated audit bundle combining deterministic simulation provenance, keystone rankings, counterfactual deltas, optimization, and evidence coverage."
+        description="Consolidated audit bundle combining simulation outcomes, keystone rankings, counterfactual deltas, optimization, and evidence coverage."
       />
 
       <Panel
-        title="Audit Summary & Export"
+        title="Executive Summary & Export"
         testId="reports-summary-panel"
         actions={
           <div style={{ display: "flex", gap: "0.5rem" }}>
@@ -149,13 +149,6 @@ export default function ReportsPage() {
 
         {sim ? (
           <>
-            <Identity
-              items={[
-                ["run_id", sim.run_id],
-                ["result_hash", sim.result_hash],
-                ["model_id", sim.result.model_id],
-              ]}
-            />
             <Kpis
               items={[
                 { label: "Total service loss", value: sim.metrics.total_service_loss, testId: "rep-kpi-loss" },
@@ -164,6 +157,20 @@ export default function ReportsPage() {
                 { label: "Evidence verified", value: ev ? `${ev.evidence.coverage.verified}/${ev.evidence.coverage.total_subjects}` : "—", testId: "rep-kpi-evidence" },
               ]}
             />
+            <details style={{ marginTop: "0.75rem" }}>
+              <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 600 }}>
+                Deterministic Run Provenance ({sim.run_id.slice(0, 12)}…)
+              </summary>
+              <div style={{ marginTop: "0.5rem" }}>
+                <Identity
+                  items={[
+                    ["run_id", sim.run_id],
+                    ["result_hash", sim.result_hash],
+                    ["model_id", sim.result.model_id],
+                  ]}
+                />
+              </div>
+            </details>
           </>
         ) : (
           <p className="muted">No simulation run yet.</p>
@@ -171,31 +178,70 @@ export default function ReportsPage() {
       </Panel>
 
       {ks && (
-        <Panel title="Keystone Summary" testId="reports-keystone-panel">
+        <Panel title="Keystone Node Ranking" testId="reports-keystone-panel">
           <Table
             testId="reports-keystone-table"
-            head={["rank", "node", "kind", "K", "class"]}
-            rows={ks.entries.map((e) => [e.rank, e.node_id, e.node_kind, e.impact_score, e.impact_class])}
+            head={["Rank", "Node", "Kind", "Impact Score (K)", "Class", "Outage Loss"]}
+            rows={ks.entries.map((e) => [
+              e.rank,
+              <strong key="n">{e.node_id}</strong>,
+              e.node_kind,
+              e.impact_score,
+              e.impact_class,
+              e.comparison_total_service_loss,
+            ])}
           />
         </Panel>
       )}
 
-      <Panel title="Generated Markdown Preview" testId="reports-preview-panel">
-        <pre
-          style={{
-            margin: 0,
-            padding: "0.85rem",
-            borderRadius: "6px",
-            background: "#14171a",
-            border: "1px solid #2c3135",
-            fontSize: "0.82rem",
-            lineHeight: 1.5,
-            overflowX: "auto",
-            whiteSpace: "pre-wrap",
-          }}
-        >
-          {markdownReport}
-        </pre>
+      {cf && (
+        <Panel title="Counterfactual Comparisons" testId="reports-cf-panel">
+          <Table
+            testId="reports-cf-table"
+            head={["Counterfactual", "Baseline Loss", "Alternative Loss", "Avoided Loss", "Outcome"]}
+            rows={cf.comparisons.map((c) => [
+              <strong key="id">{c.counterfactual_id}</strong>,
+              c.baseline_total_service_loss,
+              c.counterfactual_total_service_loss,
+              c.avoided_service_loss,
+              c.outcome,
+            ])}
+          />
+        </Panel>
+      )}
+
+      {opt && (
+        <Panel title="Recommended Interventions" testId="reports-opt-panel">
+          <Kpis
+            items={[
+              { label: "Status", value: opt.status, testId: "rep-opt-status" },
+              { label: "Selected", value: opt.selected.map((s) => String(s.id)).join(", ") || "none", testId: "rep-opt-selected" },
+              { label: "Cost / Budget", value: `${opt.total_cost} / ${opt.budget}`, testId: "rep-opt-cost" },
+              { label: "Loss Reduction", value: `${opt.baseline.metrics.total_service_loss} → ${opt.optimized.metrics.total_service_loss}`, testId: "rep-opt-loss" },
+            ]}
+          />
+        </Panel>
+      )}
+
+      <Panel title="Raw Markdown Export Source" testId="reports-preview-panel">
+        <details>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Toggle raw Markdown text</summary>
+          <pre
+            style={{
+              margin: "0.75rem 0 0",
+              padding: "0.85rem",
+              borderRadius: "var(--radius-md, 8px)",
+              background: "var(--color-surface-2)",
+              border: "1px solid var(--color-border)",
+              fontSize: "0.82rem",
+              lineHeight: 1.5,
+              overflowX: "auto",
+              whiteSpace: "pre-wrap",
+            }}
+          >
+            {markdownReport}
+          </pre>
+        </details>
       </Panel>
     </div>
   );
