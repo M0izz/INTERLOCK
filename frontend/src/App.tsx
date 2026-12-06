@@ -9,6 +9,7 @@ import OverviewPage from "./pages/OverviewPage";
 import { InfrastructurePage, ScenariosPage } from "./pages/InputPages";
 import { CausalExplorerPage, SimulationsPage } from "./pages/SimulationPages";
 import { DecisionLabPage, EvidencePage, KeystonePage } from "./pages/AnalysisPages";
+import ReportsPage from "./pages/ReportsPage";
 import { WorkspaceProvider } from "./state/Workspace";
 
 // Sections backed by the engine API; any other section keeps its placeholder page.
@@ -21,6 +22,7 @@ const PAGES: Record<string, ComponentType> = {
   "decision-lab": DecisionLabPage,
   "keystone-analysis": KeystonePage,
   "evidence-sensitivity": EvidencePage,
+  reports : ReportsPage,
 };
 
 export default function App() {
