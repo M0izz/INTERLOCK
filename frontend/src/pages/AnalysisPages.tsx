@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { apiPost } from "../lib/api";
 import type { CounterfactualReport, EvidenceResponse, KeystoneReport, OptimizationReport } from "../lib/types";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -75,19 +75,15 @@ export function KeystonePage() {
 
 interface CfItem {
   id?: string;
-  name?: string;
-  description?: string;
-  interventions?: unknown[];
+  modifications?: unknown[];
   [key: string]: unknown;
 }
 
 interface OptCandidate {
   id: string;
-  name?: string;
   cost?: number;
   target_id?: string;
   node_id?: string;
-  enabled?: boolean;
   [key: string]: unknown;
 }
 
@@ -99,6 +95,7 @@ interface OptPayload {
 
 export function DecisionLabPage() {
   const { texts, setText, results, setResult } = useWorkspace();
+  const [disabledCandidates, setDisabledCandidates] = useState<Record<string, boolean>>({});
   const cfRun = useRunner();
   const optRun = useRunner();
 
@@ -119,11 +116,7 @@ export function DecisionLabPage() {
   };
 
   const toggleCandidate = (id: string) => {
-    if (!parsedOpt || !Array.isArray(parsedOpt.candidates)) return;
-    const next = parsedOpt.candidates.map((c) =>
-      c.id === id ? { ...c, enabled: c.enabled === false ? true : false } : c
-    );
-    setText("optimization", JSON.stringify({ ...parsedOpt, candidates: next }, null, 2));
+    setDisabledCandidates((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const runCf = () =>
@@ -137,7 +130,7 @@ export function DecisionLabPage() {
       (input) => {
         const o = input("optimization") as OptPayload | null;
         const activeCandidates = Array.isArray(o?.candidates)
-          ? o.candidates.filter((c) => c.enabled !== false)
+          ? o.candidates.filter((c) => !disabledCandidates[c.id])
           : o?.candidates;
         return apiPost<OptimizationReport>("/api/v1/optimizations", {
           ...base(input),
@@ -169,13 +162,9 @@ export function DecisionLabPage() {
             {cfList.map((item, idx) => (
               <div key={item.id ?? idx} style={{ border: "1px solid #2c3135", borderRadius: "8px", padding: "0.75rem", background: "#14171a" }}>
                 <strong>{item.id ?? `Counterfactual #${idx + 1}`}</strong>
-                {item.name && <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>{item.name}</p>}
-                {item.description && <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>{item.description}</p>}
-                {Array.isArray(item.interventions) && (
-                  <p style={{ margin: "0.35rem 0 0", fontSize: "0.78rem", opacity: 0.8 }}>
-                    Interventions: <strong>{item.interventions.length}</strong>
-                  </p>
-                )}
+                <p style={{ margin: "0.35rem 0 0", fontSize: "0.82rem", opacity: 0.85 }}>
+                  Modifications: <strong>{Array.isArray(item.modifications) ? item.modifications.length : 0}</strong>
+                </p>
               </div>
             ))}
           </div>
@@ -230,14 +219,14 @@ export function DecisionLabPage() {
                 />
               </label>
               <span className="muted" style={{ fontSize: "0.82rem" }}>
-                ({optCandidates.filter((c) => c.enabled !== false).length} of {optCandidates.length} candidates active)
+                ({optCandidates.filter((c) => !disabledCandidates[c.id]).length} of {optCandidates.length} candidates active)
               </span>
             </div>
 
             {optCandidates.length > 0 && (
               <div style={{ display: "grid", gap: "0.6rem", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))" }}>
                 {optCandidates.map((cand) => {
-                  const isChecked = cand.enabled !== false;
+                  const isChecked = !disabledCandidates[cand.id];
                   const target = cand.target_id ?? cand.node_id;
                   return (
                     <label
@@ -255,7 +244,7 @@ export function DecisionLabPage() {
                     >
                       <input type="checkbox" checked={isChecked} onChange={() => toggleCandidate(cand.id)} style={{ marginTop: "0.2rem" }} />
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{cand.id}{cand.name ? ` — ${cand.name}` : ""}</div>
+                        <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{cand.id}</div>
                         <div style={{ fontSize: "0.8rem", opacity: 0.8 }}>
                           Cost: <strong>{cand.cost ?? 0}</strong>{target ? ` · Target: ${target}` : ""}
                         </div>
