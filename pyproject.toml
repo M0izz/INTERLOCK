@@ -15,5 +15,5 @@ include = ["engine*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "backend"]
+pythonpath = [".", "backend", "tests/engine"]
 addopts = "--import-mode=importlib"

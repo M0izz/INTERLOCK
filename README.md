@@ -3,8 +3,9 @@
 Infrastructure Resilience Intelligence Platform, built around an independent
 simulation engine with a FastAPI backend and a React frontend.
 
-Status: backend foundation, engine model validation and dependency evaluation in place.
-No simulation run (damage, backup, repairs, operating states, provenance, metrics) yet.
+Status: backend foundation and engine simulation core (model validation, dependency
+evaluation, events and damage, backup, repairs, operating states, causal records) in place.
+No service-loss metrics or later analyses yet.
 
 ## Structure
 

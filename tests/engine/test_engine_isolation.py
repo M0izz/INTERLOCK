@@ -32,10 +32,17 @@ graph = engine.validate_model({
                "evidence_status": "SYNTHETIC", "required_capacity_bp": 8000}],
 })
 print(engine.evaluate_dependencies(graph, 1, {"A": 6000}, {}).dependency_bp("B"))
+result = engine.run_simulation(
+    {"nodes": [dict(base, id="A")], "edges": []},
+    {"horizon_steps": 2, "repairs": [], "events": [
+        {"id": "F", "event_type": "FLOOD", "start_step": 1, "duration_steps": 1, "target_ids": ["A"],
+         "damage_effect": {"remaining_capacity_bp": 0}, "damage_mode": "PERSISTENT"}]},
+)
+print(result.steps[2].node("A").capacity_bp, len(result.records), len(engine.canonical_json(result)) > 0)
 """
 
 
-def test_engine_runs_without_external_packages():
+def test_engine_and_simulation_run_without_external_packages():
     result = subprocess.run([sys.executable, "-c", SCRIPT], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "7500"  # floor(6000 * 10000 / 8000)
+    assert result.stdout.split("\n")[:2] == ["7500", "0 2 True"]  # floor(6000*10000/8000); A damaged: 2 records at step 1
