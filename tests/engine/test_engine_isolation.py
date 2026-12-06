@@ -39,10 +39,18 @@ result = engine.run_simulation(
          "damage_effect": {"remaining_capacity_bp": 0}, "damage_mode": "PERSISTENT"}]},
 )
 print(result.steps[2].node("A").capacity_bp, len(result.records), len(engine.canonical_json(result)) > 0)
+model = {"nodes": [dict(base, id="A"), dict(base, id="S", kind="SERVICE", service_weight=1)],
+         "edges": [{"id": "E1", "source_id": "A", "target_id": "S", "rule_type": "AND", "input_group": "G1",
+                    "weight": 1, "propagation_delay_steps": 0, "evidence_status": "SYNTHETIC"}]}
+scenario = {"horizon_steps": 2, "events": [], "repairs": []}
+g = engine.validate_model(model)
+ks = engine.keystone_analysis(g, engine.parse_scenario(scenario, g))
+cf = engine.run_counterfactuals(model, scenario, [{"id": "CF", "modifications": []}])
+print([(e.node_id, e.impact_score) for e in ks.entries], cf.comparisons[0].avoided_service_loss)
 """
 
 
 def test_engine_and_simulation_run_without_external_packages():
     result = subprocess.run([sys.executable, "-c", SCRIPT], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split("\n")[:2] == ["7500", "0 2 True"]  # floor(6000*10000/8000); A damaged: 2 records at step 1
+    assert result.stdout.split("\n")[:3] == ["7500", "0 2 True", "[('A', 20000), ('S', 20000)] 0"]  # floor(6000*10000/8000); A damaged: 2 records at step 1

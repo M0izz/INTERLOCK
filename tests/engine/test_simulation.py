@@ -147,6 +147,23 @@ def test_inconsistent_declared_initial_state_is_rejected_not_explained():
         run(nodes, [make_edge("E1", "A", "B")], horizon=1)
 
 
+def test_inconsistent_initial_state_error_is_actionable():
+    nodes = [make_node("A", initial_capacity_bp=6000), make_node("B")]
+    with pytest.raises(UnexplainedTransitionError, match="initial_capacity_bp values are consistent"):
+        run(nodes, [make_edge("E1", "A", "B")], horizon=1)
+
+
+def test_consistent_declared_initial_state_is_accepted():
+    # C_B(0) = floor(B_B(0) * D_B(0) / 10000) = floor(6000 * 6000 / 10000) = 3600.
+    nodes = [make_node("A", initial_capacity_bp=6000), make_node("B", initial_capacity_bp=6000)]
+    with pytest.raises(UnexplainedTransitionError):  # B(0) = 6000 but 6000 * 0.6 = 3600 != 6000
+        run(nodes, [make_edge("E1", "A", "B")], horizon=1)
+    nodes = [make_node("A", initial_capacity_bp=6000), make_node("B", initial_capacity_bp=0)]
+    result = run(nodes, [make_edge("E1", "A", "B")], horizon=2)
+    assert series(result, "B", "capacity_bp") == [0, 0, 0]
+    assert records(result) == []
+
+
 # --- M5: events and damage --------------------------------------------------
 
 def test_temporary_damage_expires():
@@ -362,7 +379,18 @@ def test_several_repairs_same_step_use_highest():  # [CONFIRM-1]
     assert result.steps[3].node("S").damage_level_bp == 9000
     done = [r for r in records(result, "S", 3) if r.transition_type is TransitionType.REPAIR_COMPLETED]
     assert [(r.action_id, r.previous_restoration_level_bp, r.new_restoration_level_bp) for r in done] == [
-        ("RB", 0, 9000), ("RA", 0, 9000)]
+        ("RA", 0, 6000), ("RB", 6000, 9000)]  # ascending repair ID; RZ (0) raises nothing
+
+
+def test_simultaneous_repairs_processed_in_ascending_id_not_start_order():
+    # "R2" starts first but "R1" has the lower ID; both complete at step 3.
+    repairs = [make_repair("R2", "S", 1, 2, 4000), make_repair("R1", "S", 2, 1, 7000)]
+    result = run([make_node("S")], horizon=3, events=[make_event("P", ["S"], 1, 1, 0)], repairs=repairs)
+    done = [r for r in records(result, "S", 3) if r.transition_type is TransitionType.REPAIR_COMPLETED]
+    # R1 raises 0 -> 7000; R2 (4000) no longer raises the level, so it has no record.
+    assert [(r.record_id, r.action_id, r.previous_restoration_level_bp, r.new_restoration_level_bp) for r in done] == [
+        ("R-3-S-1", "R1", 0, 7000)]
+    assert result.steps[3].node("S").damage_level_bp == 7000
 
 
 def test_repair_before_damage_and_beyond_horizon_have_no_effect():

@@ -7,8 +7,10 @@ package may import those. The backend imports the engine, never the reverse.
 Implemented so far (see SEMANTICS.md): the validated infrastructure model,
 graph validation with deterministic topological ordering, dependency
 evaluation D_i(t), and the simulation run: events and damage, backup,
-repairs, effective capacity, operating states and causal records. Service-loss
-metrics and later analyses are not implemented yet.
+repairs, effective capacity, operating states and causal records (M4-M6);
+service-loss metrics (M7), keystone discovery (M8) and counterfactual
+comparison (M9). Optimization (M10) and evidence/uncertainty analysis (M11)
+are not implemented.
 
 Public interface:
     validate_model(data) -> DependencyGraph      parse_model + build_graph
@@ -23,14 +25,24 @@ Public interface:
     run_simulation(model_data, scenario_data) -> SimulationResult
     canonical_json(result_or_data) -> str        §17.2 canonical serialization
     classify(capacity_bp, node), backup_transition(state, endurance, dependency_bp, threshold_bp)
-Errors: ModelValidationError, ScenarioValidationError and EvaluationInputError
-(all carry `.issues`), CycleError, UnexplainedTransitionError.
+    compute_service_metrics(graph, result) -> ServiceMetrics     §13 L(t), L_total, F(t), recovery
+    analyze_run(graph, scenario) -> AnalyzedRun                   run + run_id, result_hash, metrics
+    keystone_analysis(graph, scenario, node_ids=None) -> KeystoneReport     §16 K_i = L_i - L_baseline
+    run_counterfactuals(model_data, scenario_data, counterfactuals) -> CounterfactualReport   §15
+    compare_runs(baseline, counterfactual, counterfactual_id) -> CounterfactualComparison
+    run_id(graph, scenario), result_hash(result), canonical_model(graph), canonical_scenario(scenario)
+Errors: ModelValidationError, ScenarioValidationError, EvaluationInputError,
+AnalysisInputError and IncompatibleComparisonError (all carry `.issues`),
+CycleError, UnexplainedTransitionError, KeystoneInvariantError.
 """
 
 from typing import Any
 
 from engine.errors import (
+    AnalysisInputError,
     CycleError,
+    IncompatibleComparisonError,
+    KeystoneInvariantError,
     EvaluationInputError,
     ModelValidationError,
     ScenarioValidationError,
@@ -70,6 +82,24 @@ from engine.simulation import (
     classify,
     simulate,
 )
+from engine.identity import SEMANTICS_VERSION, canonical_model, canonical_scenario, result_hash, run_id
+from engine.metrics import (
+    SERVICE_KINDS,
+    AnalyzedRun,
+    ServiceMetrics,
+    ServiceRecovery,
+    StepServiceMetrics,
+    analyze_run,
+    compute_service_metrics,
+)
+from engine.keystone import KeystoneEntry, KeystoneReport, keystone_analysis, outage_scenario
+from engine.counterfactual import (
+    CounterfactualComparison,
+    CounterfactualReport,
+    StepComparison,
+    compare_runs,
+    run_counterfactuals,
+)
 from engine.rules import compose_groups, rule_and, rule_capacity_ratio, rule_or, rule_threshold, rule_weighted
 
 __version__ = "0.0.1"
@@ -98,4 +128,10 @@ __all__ = [
     "RESULT_LABEL", "RepairAction", "RepairCompletedRecord", "Scenario", "ScenarioValidationError",
     "SimulationResult", "StepSnapshot", "TransitionType", "UnexplainedTransitionError",
     "backup_transition", "canonical_json", "classify", "parse_scenario", "run_simulation", "simulate",
+    "AnalysisInputError", "AnalyzedRun", "CounterfactualComparison", "CounterfactualReport",
+    "IncompatibleComparisonError", "KeystoneEntry", "KeystoneInvariantError", "KeystoneReport",
+    "SEMANTICS_VERSION", "SERVICE_KINDS", "ServiceMetrics", "ServiceRecovery", "StepComparison",
+    "StepServiceMetrics", "analyze_run", "canonical_model", "canonical_scenario", "compare_runs",
+    "compute_service_metrics", "keystone_analysis", "outage_scenario", "result_hash", "run_counterfactuals",
+    "run_id",
 ]

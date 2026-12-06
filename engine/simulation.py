@@ -152,7 +152,15 @@ def backup_transition(
 
 
 class UnexplainedTransitionError(RuntimeError):
-    """A state change was found with no causal parent. Indicates an engine defect."""
+    """A node's dependency, effective capacity or operating state changed with no causal parent.
+
+    The engine never invents a cause (SEMANTICS.md §12, §19.4), so the run is rejected.
+    For validated v1 input this happens only when the declared step-0 state is internally
+    inconsistent: some node's initial_capacity_bp differs from the capacity its own base
+    capacity and dependencies produce at step 1 with no event, repair or backup change, i.e.
+    C_i(0) != floor(B_i(0) * D_i(0) / 10000) where D_i(0) comes from the declared C(0)
+    [CONFIRM-5]. Example: upstream A initial 6000 on a zero-delay AND edge, downstream B
+    initial 10000. Fix the declared initial capacities so that they are consistent."""
 
 
 def _deps_at_step_zero(graph: DependencyGraph, capacities: dict[str, int]) -> dict[str, int]:
@@ -235,8 +243,13 @@ def simulate(graph: DependencyGraph, scenario: Scenario) -> SimulationResult:
 
             # Phases 1-2: damage, repairs, base capacity (§9.3, §10, §7.1).
             p_prev, b_prev = P[node_id], B[node_id]
-            completing = sorted(repairs_at.get((t, node_id), []), key=lambda r: (r.start_step, r.id))
-            restored = max([p_prev] + [r.restoration_capacity_bp for r in completing])  # [CONFIRM-1]
+            # Repairs completing at t are processed in ascending repair ID. Each one that raises
+            # the level gets its own record; the final level is the largest restoration [CONFIRM-1].
+            raising, restored = [], p_prev
+            for repair in sorted(repairs_at.get((t, node_id), []), key=lambda r: r.id):
+                if repair.restoration_capacity_bp > restored:
+                    raising.append((repair, restored, repair.restoration_capacity_bp))
+                    restored = repair.restoration_capacity_bp
             persistent = persistent_at.get((t, node_id), [])
             p_new = min([restored] + [e.remaining_capacity_bp for e in persistent])
             effects = dict(temporary[node_id])
@@ -273,13 +286,13 @@ def simulate(graph: DependencyGraph, scenario: Scenario) -> SimulationResult:
                     previous_base_capacity_bp=b_prev, new_base_capacity_bp=b_new,
                 ))
 
-            # 3. REPAIR_COMPLETED: each completing repair that raises P.
-            for repair in completing:
-                if repair.restoration_capacity_bp > p_prev:
+            # 3. REPAIR_COMPLETED: one per repair that raised the level, in ascending repair ID.
+            #    Restoration levels are sequential; base capacity fields are B(t-1) and B(t) of the step.
+            for repair, level_before, level_after in raising:
                     emit(RepairCompletedRecord(
                         **common(TransitionType.REPAIR_COMPLETED),
                         action_id=repair.id, repair_start_step=repair.start_step, completion_step=t,
-                        previous_restoration_level_bp=p_prev, new_restoration_level_bp=restored,
+                        previous_restoration_level_bp=level_before, new_restoration_level_bp=level_after,
                         previous_base_capacity_bp=b_prev, new_base_capacity_bp=b_new,
                     ))
 
@@ -343,7 +356,9 @@ def simulate(graph: DependencyGraph, scenario: Scenario) -> SimulationResult:
                 if backup_record is not None and dependency_record is None and node_id in last_dependency_record:
                     parents.append(last_dependency_record[node_id])
                 if not parents:
-                    raise UnexplainedTransitionError(f"capacity of {node_id} changed at step {t} without a cause")
+                    raise UnexplainedTransitionError(
+                        f"capacity of {node_id} changed at step {t} without a cause; check that the declared "
+                        f"initial_capacity_bp values are consistent with their dependencies at step 0")
                 edges = sorted({edge for rid in parents for edge in by_id[rid].dependency_edge_ids})
                 record = emit(CapacityStateChangeRecord(
                     **common(TransitionType.CAPACITY_STATE_CHANGE, parents=parents, edges=edges,
