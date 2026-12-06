@@ -4,6 +4,7 @@ A counterfactual is the baseline model and scenario with an explicit, ordered
 list of modifications. Supported modifications (only fields and actions the
 v1 engine already simulates):
 
+    {"op": "add_event", "event": {complete damage event, §9}}
     {"op": "remove_event", "event_id": ID}
     {"op": "change_event", "event_id": ID, "changes": {start_step | duration_steps | remaining_capacity_bp}}
     {"op": "add_repair", "repair": {complete repair action, §10}}
@@ -11,6 +12,8 @@ v1 engine already simulates):
     {"op": "change_repair", "repair_id": ID, "changes": {start_step | duration_steps | restoration_capacity_bp}}
     {"op": "change_backup_endurance", "node_id": ID, "backup_endurance_steps": N}  (backup_enabled nodes only)
 
+Nothing else may change: no new backups, no backup capacity or threshold
+changes, no dependency, node, service-definition or horizon changes.
 Modifications are applied in order to deep copies of the baseline input data,
 then the result passes full engine validation and is run by the same engine
 and §13 metrics. The baseline input data, scenario, snapshots and records are
@@ -49,6 +52,7 @@ DISCLAIMER = ("Model-based counterfactual: compares simulated outcomes of declar
 EVENT_FIELDS = ("start_step", "duration_steps", "remaining_capacity_bp")
 REPAIR_FIELDS = ("start_step", "duration_steps", "restoration_capacity_bp")
 OPS = {
+    "add_event": ("event",),
     "remove_event": ("event_id",),
     "change_event": ("event_id", "changes"),
     "add_repair": ("repair",),
@@ -204,7 +208,12 @@ def _apply(model: dict, scenario: dict, index: int, mod: Any, path: str, issues:
             return None
         return value
 
-    if op in ("remove_event", "change_event"):
+    if op == "add_event":
+        if not isinstance(scenario.get("events"), list):
+            issues.append(ValidationIssue(here, "invalid_scenario", "scenario.events must be a list"))
+        else:
+            scenario["events"].append(copy.deepcopy(mod["event"]))
+    elif op in ("remove_event", "change_event"):
         event = _find(scenario.get("events"), mod["event_id"])
         if event is None:
             issues.append(ValidationIssue(f"{here}.event_id", "unknown_reference", f"no event with ID {mod['event_id']!r}"))
@@ -231,7 +240,7 @@ def _apply(model: dict, scenario: dict, index: int, mod: Any, path: str, issues:
         if not isinstance(scenario.get("repairs"), list):
             issues.append(ValidationIssue(here, "invalid_scenario", "scenario.repairs must be a list"))
         else:
-            scenario["repairs"].append(mod["repair"])
+            scenario["repairs"].append(copy.deepcopy(mod["repair"]))
     else:  # change_backup_endurance
         node = _find(model.get("nodes"), mod["node_id"])
         if node is None:
@@ -274,6 +283,31 @@ def _parse_counterfactuals(data: Any) -> list[tuple[str, list]]:
     return parsed
 
 
+def build_variant(model_data: Any, scenario_data: Any, mods: list, path: str) -> tuple[Any, Any, str]:
+    """Apply modifications to copies of validated baseline data and re-validate.
+
+    Returns (graph, scenario, canonical modifications JSON); raises AnalysisInputError with paths under `path`."""
+    issues: list[ValidationIssue] = []
+    model, scenario = copy.deepcopy(model_data), copy.deepcopy(scenario_data)
+    for index, mod in enumerate(mods):
+        _apply(model, scenario, index, mod, path, issues)
+    if issues:
+        raise AnalysisInputError(issues)
+    try:
+        graph = build_graph(parse_model(model))
+    except ModelValidationError as error:
+        raise AnalysisInputError(_prefixed(error, f"{path}.model")) from None
+    try:
+        variant = parse_scenario(scenario, graph)
+    except ScenarioValidationError as error:
+        raise AnalysisInputError(_prefixed(error, f"{path}.scenario")) from None
+    try:
+        mods_json = canonical_json(copy.deepcopy(mods))
+    except (TypeError, ValueError) as error:
+        raise AnalysisInputError([ValidationIssue(f"{path}.modifications", "not_canonical", str(error))]) from None
+    return graph, variant, mods_json
+
+
 def run_counterfactuals(model_data: Any, scenario_data: Any, counterfactuals: Any) -> CounterfactualReport:
     """Validate and run the baseline and every counterfactual; return comparisons sorted by counterfactual ID.
 
@@ -286,29 +320,12 @@ def run_counterfactuals(model_data: Any, scenario_data: Any, counterfactuals: An
 
     issues, runs = [], []
     for cf_id, mods in definitions:
-        path = f"counterfactuals[{cf_id}]"
-        model, scenario = copy.deepcopy(model_copy), copy.deepcopy(scenario_copy)
-        before = len(issues)
-        for index, mod in enumerate(mods):
-            _apply(model, scenario, index, mod, path, issues)
-        if len(issues) > before:
-            continue
         try:
-            cf_graph = build_graph(parse_model(model))
-        except ModelValidationError as error:
-            issues.extend(_prefixed(error, f"{path}.model"))
+            cf_graph, cf_scenario, mods_json = build_variant(model_copy, scenario_copy, mods, f"counterfactuals[{cf_id}]")
+        except AnalysisInputError as error:
+            issues.extend(error.issues)
             continue
-        try:
-            cf_scenario = parse_scenario(scenario, cf_graph)
-        except ScenarioValidationError as error:
-            issues.extend(_prefixed(error, f"{path}.scenario"))
-            continue
-        try:
-            mods_json = canonical_json(copy.deepcopy(mods))
-        except (TypeError, ValueError) as error:
-            issues.append(ValidationIssue(f"{path}.modifications", "not_canonical", str(error)))
-            continue
-        runs.append((cf_id, mods_json, analyze_run(cf_graph, cf_scenario)))
+        runs.append((cf_id, mods_json, analyze_run(cf_graph, cf_scenario, json.loads(mods_json))))
     if issues:
         raise AnalysisInputError(issues)
 

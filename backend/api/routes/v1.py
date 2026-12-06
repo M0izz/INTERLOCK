@@ -3,9 +3,11 @@
 from fastapi import APIRouter, Request
 
 from api import __version__
+from api.routes import analysis
 from api.schemas import ApiInfo
 
 router = APIRouter(prefix="/v1", tags=["v1"])
+router.include_router(analysis.router)
 
 
 @router.get("", response_model=ApiInfo)

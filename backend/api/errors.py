@@ -14,6 +14,14 @@ from api.schemas import ErrorBody, ErrorResponse
 logger = logging.getLogger("interlock.api")
 
 
+class EngineRequestError(Exception):
+    """An engine call rejected the request (422) or the engine is unavailable (503)."""
+
+    def __init__(self, status_code: int, code: str, message: str, details: list | None = None) -> None:
+        super().__init__(message)
+        self.status_code, self.code, self.message, self.details = status_code, code, message, details
+
+
 def _error(status_code: int, code: str, message: str, details: list | None = None, headers: dict | None = None) -> JSONResponse:
     body = ErrorResponse(error=ErrorBody(code=code, message=message, details=details))
     return JSONResponse(status_code=status_code, content=jsonable_encoder(body), headers=headers)
@@ -33,6 +41,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return _error(422, "validation_error", "Request validation failed", details)
 
 
+async def engine_request_error_handler(request: Request, exc: EngineRequestError) -> JSONResponse:
+    return _error(exc.status_code, exc.code, exc.message, exc.details)
+
+
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
     return _error(500, "internal_error", "Internal server error")
@@ -41,4 +53,5 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(EngineRequestError, engine_request_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

@@ -8,10 +8,8 @@ from pathlib import Path
 
 import pytest
 
-import engine.keystone as keystone_module
 from engine import (
     AnalysisInputError,
-    KeystoneInvariantError,
     canonical_json,
     canonical_scenario,
     keystone_analysis,
@@ -103,35 +101,38 @@ def test_outage_definition_and_step_zero_unchanged():
     assert scenario.events == ()  # baseline scenario untouched
 
 
-def test_scores_never_negative_across_representative_scenarios():
-    cases = [two_services(),
-             setup([make_node("A"), make_node("B"), make_node("S", kind="SERVICE", service_weight=1)],
-                   [make_edge("E1", "A", "S", rule="WEIGHTED", weight=3), make_edge("E2", "B", "S", rule="WEIGHTED", weight=1)],
-                   horizon=3, events=[make_event("F", ["A"], 2, 1, 5000, "TEMPORARY")]),
-             setup([make_node("A"), make_node("S", kind="SERVICE", service_weight=1, backup_enabled=True, backup_capacity_bp=8000,
-                                              backup_endurance_steps=2, backup_activation_threshold_bp=9000)],
-                   [make_edge("E1", "A", "S", rule="THRESHOLD", required=6000)], horizon=5,
-                   events=[make_event("F", ["A"], 1, 2, 0, "TEMPORARY"), make_event("G", ["A"], 4, 1, 3000)],
-                   repairs=[make_repair("R", "A", 4, 1, 10000)])]
-    for graph, scenario in cases:
-        report = keystone_analysis(graph, scenario)
-        assert all(e.impact_score >= 0 and e.impact_class in ("ZERO", "POSITIVE") for e in report.entries)
+def backup_negative_case(horizon=2):
+    # U -> X (backup 10000 bp, endurance 3, threshold 9000) -> S (SERVICE, w=1). U damaged to 9200 at step 1.
+    nodes = [make_node("U"), make_node("X", backup_enabled=True, backup_capacity_bp=10000, backup_endurance_steps=3,
+                                       backup_activation_threshold_bp=9000),
+             make_node("S", kind="SERVICE", service_weight=1)]
+    return setup(nodes, [make_edge("E1", "U", "X"), make_edge("E2", "X", "S")], horizon=horizon,
+                 events=[make_event("F", ["U"], 1, 1, 9200)])
 
 
-def test_negative_score_raises_instead_of_clamping(monkeypatch):
-    graph, scenario = two_services()
-    real = keystone_module.analyze_run
+def test_backup_triggered_outage_gives_negative_score():
+    # Baseline: D_X = 9200 >= 9000 -> backup STANDBY, C_X = 9200, C_S = 9200 -> L = 800 per step = 1600.
+    # Outage U: D_X = 0 < 9000, E = 3 -> backup ACTIVE, supplied max(0, 10000) = 10000 -> S = 10000, L = 0.
+    #   K_U = 0 - 1600 = -1600 (NEGATIVE, valid, not clamped).
+    # Outage X: S = 0 for 2 steps = 20000, K = 18400. Outage S: 20000, K = 18400 ("S" < "X").
+    report = keystone_analysis(*backup_negative_case())
+    assert report.baseline_total_service_loss == 1600
+    assert ranking(report) == [(1, "S", 18400), (2, "X", 18400), (3, "U", -1600)]
+    assert [e.impact_class for e in report.entries] == ["POSITIVE", "POSITIVE", "NEGATIVE"]
+    assert report.entries[2].comparison_total_service_loss == 0
 
-    def fake(graph_, scenario_):
-        run = real(graph_, scenario_)
-        if scenario_.events:  # an outage run: pretend it lowered loss below the baseline
-            from dataclasses import replace
-            return replace(run, metrics=replace(run.metrics, total_service_loss=-1))
-        return run
 
-    monkeypatch.setattr(keystone_module, "analyze_run", fake)
-    with pytest.raises(KeystoneInvariantError, match="K_i >= 0"):
-        keystone_analysis(graph, scenario)
+def test_negative_score_reverses_when_backup_runs_out():
+    # Horizon 5, endurance 3: outage of U is covered at steps 1-3 then exhausted at 4-5 -> L_U = 20000.
+    # Baseline 5 * 800 = 4000 -> K_U = 16000 (positive).
+    report = keystone_analysis(*backup_negative_case(horizon=5), ["U"])
+    assert ranking(report) == [(1, "U", 16000)]
+
+
+def test_impact_class_matches_sign():
+    for graph, scenario in [two_services(), backup_negative_case()]:
+        for e in keystone_analysis(graph, scenario).entries:
+            assert e.impact_class == ("POSITIVE" if e.impact_score > 0 else "NEGATIVE" if e.impact_score < 0 else "ZERO")
 
 
 def test_baseline_scenario_and_results_unchanged():

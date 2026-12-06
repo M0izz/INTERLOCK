@@ -1,13 +1,19 @@
-"""Stable run identity for analysis outputs (SEMANTICS.md §17.2, §17.3).
+"""Stable identities (SEMANTICS.md §17.2, §17.3).
 
-`run_id` identifies the inputs of a simulation run: the canonical model, the
-canonical scenario (which carries the horizon, the only v1 simulation
-configuration) and the semantics version. `result_hash` identifies the
-canonical output of the run. Both are SHA-256 over the §17.2 canonical JSON,
-UTF-8 encoded; no timestamps or other run metadata are included.
+- model_id: SHA-256 of the canonical model. Every SimulationResult carries the
+  model_id of the exact model that produced it.
+- run_id: SHA-256 of {semantics_version, model, scenario, configuration,
+  interventions}. configuration is {"horizon_steps": T}, the only v1
+  simulation setting; interventions is the declared list of changes applied to
+  a baseline (counterfactual modifications or optimizer selections), [] for a
+  plain run.
+- result_hash: SHA-256 of the canonical SimulationResult.
+All hashes use §17.2 canonical JSON, UTF-8. No timestamps or request metadata
+are ever included.
 """
 
 import hashlib
+import weakref
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import Enum
@@ -17,7 +23,7 @@ from engine.graph import DependencyGraph
 from engine.scenario import Scenario
 from engine.simulation import SimulationResult, canonical_json
 
-SEMANTICS_VERSION = "1.1"
+SEMANTICS_VERSION = "1.2"
 
 
 def _plain(value: Any) -> Any:
@@ -50,11 +56,26 @@ def _sha256(data: Any) -> str:
     return hashlib.sha256(canonical_json(data).encode("utf-8")).hexdigest()
 
 
-def run_id(graph: DependencyGraph, scenario: Scenario) -> str:
+_MODEL_IDS: dict[int, tuple[weakref.ref, str]] = {}
+
+
+def model_id(graph: DependencyGraph) -> str:
+    """Cached per graph object (graphs are never mutated); the cache entry dies with the graph."""
+    hit = _MODEL_IDS.get(id(graph))
+    if hit is not None and hit[0]() is graph:
+        return hit[1]
+    value = "MODEL-" + _sha256(canonical_model(graph))
+    _MODEL_IDS[id(graph)] = (weakref.ref(graph, lambda _, key=id(graph): _MODEL_IDS.pop(key, None)), value)
+    return value
+
+
+def run_id(graph: DependencyGraph, scenario: Scenario, interventions: Any = ()) -> str:
     return "RUN-" + _sha256({
         "semantics_version": SEMANTICS_VERSION,
         "model": canonical_model(graph),
         "scenario": canonical_scenario(scenario),
+        "configuration": {"horizon_steps": scenario.horizon_steps},
+        "interventions": _plain(list(interventions)),
     })
 
 

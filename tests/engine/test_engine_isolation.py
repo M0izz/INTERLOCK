@@ -47,10 +47,13 @@ g = engine.validate_model(model)
 ks = engine.keystone_analysis(g, engine.parse_scenario(scenario, g))
 cf = engine.run_counterfactuals(model, scenario, [{"id": "CF", "modifications": []}])
 print([(e.node_id, e.impact_score) for e in ks.entries], cf.comparisons[0].avoided_service_loss)
+opt = engine.optimize_interventions(model, scenario, {"budget": 0, "candidates": []})
+ev = engine.evidence_summary(g, engine.parse_scenario(scenario, g))
+print(opt.status, ev.to_canonical()["coverage"]["synthetic"], engine.load_example("flood_cascade")["label"][:9])
 """
 
 
 def test_engine_and_simulation_run_without_external_packages():
     result = subprocess.run([sys.executable, "-c", SCRIPT], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split("\n")[:3] == ["7500", "0 2 True", "[('A', 20000), ('S', 20000)] 0"]  # floor(6000*10000/8000); A damaged: 2 records at step 1
+    assert result.stdout.split("\n")[:4] == ["7500", "0 2 True", "[('A', 20000), ('S', 20000)] 0", "NO_CANDIDATES 3 SIMULATED"]  # floor(6000*10000/8000); A damaged: 2 records at step 1

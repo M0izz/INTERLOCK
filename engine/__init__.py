@@ -8,9 +8,9 @@ Implemented so far (see SEMANTICS.md): the validated infrastructure model,
 graph validation with deterministic topological ordering, dependency
 evaluation D_i(t), and the simulation run: events and damage, backup,
 repairs, effective capacity, operating states and causal records (M4-M6);
-service-loss metrics (M7), keystone discovery (M8) and counterfactual
-comparison (M9). Optimization (M10) and evidence/uncertainty analysis (M11)
-are not implemented.
+service-loss metrics (M7), keystone discovery (M8), counterfactual
+comparison (M9), intervention optimization (M10) and evidence coverage and
+sensitivity (M11).
 
 Public interface:
     validate_model(data) -> DependencyGraph      parse_model + build_graph
@@ -30,9 +30,13 @@ Public interface:
     keystone_analysis(graph, scenario, node_ids=None) -> KeystoneReport     §16 K_i = L_i - L_baseline
     run_counterfactuals(model_data, scenario_data, counterfactuals) -> CounterfactualReport   §15
     compare_runs(baseline, counterfactual, counterfactual_id) -> CounterfactualComparison
+    optimize_interventions(model_data, scenario_data, request) -> OptimizationReport   §14.1
+    evidence_summary(graph, scenario, register=None, intervention_ids=()) -> EvidenceSummary   §20A
+    evidence_sensitivity(graph, scenario, summary) -> list[dict]
+    model_id(graph)
     run_id(graph, scenario), result_hash(result), canonical_model(graph), canonical_scenario(scenario)
 Errors: ModelValidationError, ScenarioValidationError, EvaluationInputError,
-AnalysisInputError and IncompatibleComparisonError (all carry `.issues`),
+AnalysisInputError, EvidenceValidationError and IncompatibleComparisonError (all carry `.issues`),
 CycleError, UnexplainedTransitionError, KeystoneInvariantError.
 """
 
@@ -41,6 +45,7 @@ from typing import Any
 from engine.errors import (
     AnalysisInputError,
     CycleError,
+    EvidenceValidationError,
     IncompatibleComparisonError,
     KeystoneInvariantError,
     EvaluationInputError,
@@ -82,7 +87,7 @@ from engine.simulation import (
     classify,
     simulate,
 )
-from engine.identity import SEMANTICS_VERSION, canonical_model, canonical_scenario, result_hash, run_id
+from engine.identity import SEMANTICS_VERSION, canonical_model, canonical_scenario, model_id, result_hash, run_id
 from engine.metrics import (
     SERVICE_KINDS,
     AnalyzedRun,
@@ -100,6 +105,9 @@ from engine.counterfactual import (
     compare_runs,
     run_counterfactuals,
 )
+from engine.optimization import MAX_CANDIDATES, Evaluation, OptimizationReport, optimize_interventions
+from engine.evidence import EvidenceSummary, evidence_sensitivity, evidence_summary
+from engine.examples import EXAMPLES, load_example
 from engine.rules import compose_groups, rule_and, rule_capacity_ratio, rule_or, rule_threshold, rule_weighted
 
 __version__ = "0.0.1"
@@ -133,5 +141,7 @@ __all__ = [
     "SEMANTICS_VERSION", "SERVICE_KINDS", "ServiceMetrics", "ServiceRecovery", "StepComparison",
     "StepServiceMetrics", "analyze_run", "canonical_model", "canonical_scenario", "compare_runs",
     "compute_service_metrics", "keystone_analysis", "outage_scenario", "result_hash", "run_counterfactuals",
-    "run_id",
+    "run_id", "model_id", "MAX_CANDIDATES", "Evaluation", "OptimizationReport", "optimize_interventions",
+    "EvidenceSummary", "EvidenceValidationError", "evidence_sensitivity", "evidence_summary",
+    "EXAMPLES", "load_example",
 ]

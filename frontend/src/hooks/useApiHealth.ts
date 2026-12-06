@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-// Mirrors HealthResponse in backend/server.py.
+// Mirrors HealthResponse in backend/api/schemas.py.
 interface HealthResponse {
   status: string;
 }

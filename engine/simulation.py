@@ -67,6 +67,7 @@ class SimulationResult:
     horizon_steps: int
     order: tuple[str, ...]
     steps: tuple[StepSnapshot, ...]  # steps 0..T
+    model_id: str  # identity of the exact model that produced this result (engine.identity.model_id)
 
     @property
     def records(self) -> tuple[CausalRecord, ...]:
@@ -75,6 +76,7 @@ class SimulationResult:
     def to_canonical(self) -> dict[str, Any]:
         return {
             "label": self.label,
+            "model_id": self.model_id,
             "horizon_steps": self.horizon_steps,
             "order": list(self.order),
             "steps": [
@@ -381,7 +383,9 @@ def simulate(graph: DependencyGraph, scenario: Scenario) -> SimulationResult:
         history[t] = dict(C)
         snapshots.append(_snapshot(t, nodes, C, state, D, P, B, backup, endurance, step_records))
 
-    return SimulationResult(RESULT_LABEL, scenario.horizon_steps, graph.order, tuple(snapshots))
+    from engine.identity import model_id  # local import: identity depends on this module
+
+    return SimulationResult(RESULT_LABEL, scenario.horizon_steps, graph.order, tuple(snapshots), model_id(graph))
 
 
 def _snapshot(step, nodes, C, state, D, P, B, backup, endurance, records) -> StepSnapshot:
