@@ -26,6 +26,10 @@ class ModelValidationError(_IssuesError):
     """The infrastructure model is invalid (fields, references, groups or cycles)."""
 
 
+class ScenarioValidationError(_IssuesError):
+    """The scenario (horizon, events, repairs) is invalid for the model."""
+
+
 class EvaluationInputError(_IssuesError):
     """Inputs supplied to dependency evaluation are missing or invalid."""
 
