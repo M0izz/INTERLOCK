@@ -1,0 +1,41 @@
+"""The engine must import and run with no backend, web, database or LLM packages."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+SCRIPT = r"""
+import sys
+
+BLOCKED = {"fastapi", "starlette", "pydantic", "uvicorn", "httpx", "dotenv", "motor", "pymongo",
+           "sqlalchemy", "openai", "anthropic", "emergentintegrations", "langchain", "api", "server"}
+
+class Block:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in BLOCKED:
+            raise ImportError(f"blocked: {name}")
+        return None
+
+sys.meta_path.insert(0, Block())
+
+import engine
+base = {"name": "n", "kind": "ASSET", "nominal_capacity_bp": 10000, "initial_capacity_bp": 10000,
+        "failure_threshold_bp": 1000, "operating_threshold_bp": 8000, "service_weight": 0,
+        "backup_enabled": False, "backup_capacity_bp": 0, "backup_endurance_steps": 0,
+        "backup_activation_threshold_bp": 0, "repairable": True, "evidence_status": "SYNTHETIC"}
+graph = engine.validate_model({
+    "nodes": [dict(base, id="A"), dict(base, id="B")],
+    "edges": [{"id": "E1", "source_id": "A", "target_id": "B", "rule_type": "CAPACITY_RATIO",
+               "input_group": "G1", "weight": 1, "propagation_delay_steps": 0,
+               "evidence_status": "SYNTHETIC", "required_capacity_bp": 8000}],
+})
+print(engine.evaluate_dependencies(graph, 1, {"A": 6000}, {}).dependency_bp("B"))
+"""
+
+
+def test_engine_runs_without_external_packages():
+    result = subprocess.run([sys.executable, "-c", SCRIPT], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "7500"  # floor(6000 * 10000 / 8000)
