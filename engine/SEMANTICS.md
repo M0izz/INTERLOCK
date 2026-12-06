@@ -1,9 +1,11 @@
 # INTERLOCK — Simulation Semantics and Golden Fixture
 **Document:** `engine/SEMANTICS.md`  
 **Status:** Proposed — implementation contract  
-**Version:** 1.1 (Revision 2 — specification audit corrections)  
+**Version:** 1.2 (Revision 3 — owner decisions for metrics, keystone, counterfactuals, optimization and evidence)  
 **Applies to:** Engine foundation, deterministic simulation, causal provenance, counterfactual analysis  
 **Model classification:** Synthetic demonstration model
+
+> **Revision 3 note.** Adds the owner-approved rules implemented in milestones 7–11: §13.5 recovery definitions, §13.7 result identity, §14.1 optimization, the §15 modification list, the §16 outage definition and signed scores, the §17.3 identity fields and §20A evidence. Nothing in §1–§12 changed.
 
 > **Revision 2 note.** This version applies the approved corrections for audit findings C1–C7 (Critical) and I1–I17 (Important). Items marked **[CONFIRM-n]** were not settled by the approved decisions; their provisional wording must be confirmed or changed by the team before this version is accepted (RULES.md #9).
 ---
@@ -594,6 +596,12 @@ The primary service-loss metric must not sum both a failed upstream asset and it
 Each service or facility node is counted at its own declared weight, even when it depends on another counted service.
 Asset-level impact may be reported separately, but must not be added to the service-loss objective.
 ---
+### 13.7 Result identity
+Every simulation result carries the `model_id` of the exact canonical model that produced it (§17.3). Metrics are computed only for a result whose `model_id` equals that of the supplied model; matching node IDs are not sufficient.
+
+Recovery (§13.5) is reported as `first_recovery_step` per service — the first step \(t \ge 1\) at which the service is OPERATIONAL after being non-OPERATIONAL at an earlier step \(\ge 1\), otherwise null — and `full_recovery_step`, the first step at which every service is OPERATIONAL after some service was non-OPERATIONAL at an earlier step \(\ge 1\), otherwise null (always null with no services). Zero-weight services count in \(F(t)\) and recovery but add nothing to \(L(t)\).
+
+---
 ## 14. Intervention semantics
 An intervention is an explicit action that modifies a model parameter or schedules a resource action.
 Examples:
@@ -613,6 +621,24 @@ Every intervention must declare:
 - Resource requirements
 Interventions must not mutate the original scenario.
 Every run must preserve the original model and scenario inputs.
+
+Version 1 supports two intervention types, and only these:
+- `REPAIR`: adds a repair action (§10) with its required `cost`.
+- `BACKUP_ENDURANCE_EXTENSION`: raises `backup_endurance_steps` on an existing backup-enabled node to a larger value; the candidate declares its own `cost`.
+
+Costs are integers \(\ge 0\) in minor units (§3.3). Resource requirements are not modelled in version 1 (§23).
+
+### 14.1 Intervention optimization
+Inputs: a total `budget` (integer \(\ge 0\)) and at most **12** candidate interventions with unique IDs. Larger requests are rejected; no approximate search is used.
+Every subset of candidates is considered. A subset is feasible when its total cost \(\le\) budget and it holds at most one endurance extension per node (two would set the same parameter). The empty subset is always feasible and equals the baseline. Every feasible subset is simulated by the engine.
+Subsets are ranked lexicographically, lowest first, by:
+1. Total service loss \(L_{total}\) (§13.3)
+2. Failed-service steps \(\sum_{t=1}^{T} F(t)\) (§13.4)
+3. Total cost
+4. Number of interventions
+5. The sorted intervention IDs (Unicode code point order)
+
+The first subset is selected. The status is NO_CANDIDATES, NO_FEASIBLE_INTERVENTIONS (only the empty subset is feasible), NO_IMPROVEMENT (the empty subset ranks first) or IMPROVED. Relative improvement is \(\lfloor (L_b - L_{opt}) \cdot 10000 / L_b \rfloor\) bp, and null when \(L_b = 0\). Results are optimal only among the declared candidates for this model.
 ---
 ## 15. Counterfactual semantics
 INTERLOCK reports **model-based counterfactuals**.
@@ -630,6 +656,16 @@ The comparison must use:
 - Identical engine version
 - Identical numerical rules
 Only the declared intervention or changed assumption may differ.
+
+Permitted modifications, applied in order to copies of the baseline inputs:
+- Add, remove or change an event. A change may set `start_step`, `duration_steps` or `remaining_capacity_bp`.
+- Add, remove or change a repair. A change may set `start_step`, `duration_steps` or `restoration_capacity_bp`.
+- Change `backup_endurance_steps` on an existing backup-enabled node.
+
+Everything else is rejected. That includes adding a backup, changing backup capacity or activation threshold, changing nodes, dependencies or service definitions (kind, service weight), and changing the horizon. Every modified input must pass full validation.
+Two runs are comparable only when their horizons are equal and their canonical models are equal apart from `backup_endurance_steps`. Otherwise the comparison is rejected.
+"Identical event schedule" above applies except where the declared modification changes events.
+
 The engine must not claim that a counterfactual proves what would have happened in the real world.
 ---
 ## 16. Keystone analysis
@@ -645,6 +681,8 @@ Impact score:
 K_i=L_i-L_{baseline}
 \]
 Where \(L_i\) is the cumulative service loss after the injected failure.
+The declared failure of node \(i\) is a TEMPORARY effect with `remaining_capacity_bp = 0` for steps \(1..T\), event ID `KEYSTONE-OUTAGE-{i}`. Repairs cannot remove it (§10.1) and backup cannot mask it (§8). Step 0 is unchanged. Every node is eligible unless the caller lists specific node IDs.
+\(K_i\) is signed and never clamped. A negative score is valid: an outage can push a downstream backup into supplying more than a degraded primary would. Scores are classified NEGATIVE, ZERO or POSITIVE. They apply to this model and scenario only.
 Rank nodes by descending impact.
 Tie-break by ascending node ID.
 Pairwise analysis may be added after the single-node implementation is verified.
@@ -677,6 +715,13 @@ The run hash must cover:
 - Interventions
 - Engine semantics version
 The result hash must cover canonical output.
+
+Implemented as SHA-256 over §17.2 canonical JSON (UTF-8):
+- `model_id = "MODEL-" + H(canonical model)`.
+- `run_id = "RUN-" + H({semantics_version, model, scenario, configuration: {horizon_steps}, interventions})`, where interventions is the declared list of applied changes (counterfactual modifications or selected optimizer candidates) and `[]` for a plain run.
+- `result_hash = H(canonical result)`; the result includes `model_id`.
+
+No request metadata or timestamp is ever an input to any hash.
 Timestamps indicating when a run was requested must not affect simulation hashes.
 ---
 # 18. Golden fixture — synthetic flood cascade `[I13][I17]`
@@ -953,6 +998,36 @@ The verification script must:
 5. Run determinism checks.
 6. Return a non-zero exit code on failure.
 A task is not complete until verification passes.
+---
+# 20A. Evidence, assumptions and uncertainty
+Evidence is declared, never inferred. An optional **evidence register** accompanies the model and scenario:
+- `claims`: each has `id`, `subject_type`, `subject_id`, `status`, `references` and an optional `note`.
+  - `subject_type` is NODE or EDGE (model, DECLARED information), or EVENT, REPAIR or INTERVENTION (scenario or optimizer candidates, CONFIGURED information).
+  - `status` is VERIFIED, ASSUMED or SYNTHETIC.
+  - Each reference has a non-empty `source` and `reference`.
+- `gaps`: each has `id`, `subject_type`, `subject_id`, `reason` and an optional `note`. The reason is NO_RECORD, COLLECTION_FAILED, OUT_OF_SCOPE or NOT_OBSERVED_IN_WINDOW.
+
+Validation rejects the whole request and names the claim ID, subject type and subject ID. It never downgrades a claim. It rejects when:
+- a VERIFIED claim has no reference, or any reference is malformed;
+- a node or edge declares `evidence_status = VERIFIED` and no VERIFIED claim with a reference covers it;
+- any ID is unknown, duplicated or malformed.
+
+ASSUMED and SYNTHETIC claims need no reference. Schema validation alone never makes anything verified.
+
+Each subject's effective status is the single distinct status among its declared `evidence_status` and its claims. It is CONFLICTING when they disagree and MISSING when there is none.
+- MISSING is not evidence of absence: `absence_confirmed` is always false. A missing-evidence item is still simulated exactly as declared.
+- Coverage reports totals per status, and MISSING counts per gap reason; missing items with no gap count as NOT_DOCUMENTED.
+- Simulation outputs are SIMULATED_OUTCOME information. A result depends on unverified inputs whenever any subject is not VERIFIED.
+
+Uncertainty is reported as UNQUANTIFIED. No probability, confidence value or statistical certainty is produced.
+
+Material influence is established only deterministically, for each non-VERIFIED subject:
+- NODE: the keystone outage score (§16).
+- EVENT and REPAIR: removal, measured as \(L_{variant} - L_{baseline}\).
+- EDGE and INTERVENTION: UNQUANTIFIED, because §15 permits no such change.
+
+A subject is material when its loss change is not zero.
+
 ---
 # 22. Implementation boundaries
 The engine must be a standalone package.

@@ -13,6 +13,9 @@ dependencies = []
 [tool.setuptools.packages.find]
 include = ["engine*"]
 
+[tool.setuptools.package-data]
+engine = ["examples/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "backend", "tests/engine"]

@@ -90,6 +90,29 @@ def test_repair_addition_and_schedule_change(flood):
     assert removed.counterfactual_total_service_loss == 60000
 
 
+def test_event_addition():
+    # Adding a TEMPORARY 0 bp effect on HOSP at step 1 (1 step) on top of the flood: L(1) = 2 * 10000 = 20000.
+    event = {"id": "EXTRA", "event_type": "OUTAGE", "start_step": 1, "duration_steps": 1, "target_ids": ["HOSP"],
+             "damage_effect": {"remaining_capacity_bp": 0}, "damage_mode": "TEMPORARY"}
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    c = one(data["model"], data["scenario"], {"op": "add_event", "event": event})
+    assert [s.counterfactual_service_loss for s in c.steps] == [20000, 0, 30000, 30000]
+    assert (c.avoided_service_loss, c.outcome) == (-20000, "WORSENED")
+
+
+@pytest.mark.parametrize("mod", [
+    {"op": "change_node", "node_id": "PUMP", "changes": {"backup_capacity_bp": 5000}},
+    {"op": "change_backup_capacity", "node_id": "PUMP", "backup_capacity_bp": 5000},
+    {"op": "add_edge", "edge": {}},
+    {"op": "change_service_weight", "node_id": "HOSP", "service_weight": 0},
+    {"op": "change_backup_endurance", "node_id": "PUMP", "backup_endurance_steps": 3, "backup_capacity_bp": 1},
+])
+def test_prohibited_model_changes_rejected(flood, mod):
+    with pytest.raises(AnalysisInputError) as error:
+        run_counterfactuals(*flood, [{"id": "CF", "modifications": [mod]}])
+    assert error.value.issues[0].code in ("unknown_modification", "invalid_fields")
+
+
 def test_event_duration_and_start_changes():
     # S (w=1) with a TEMPORARY 0 bp effect at steps 1-2, horizon 4: baseline L = 10000, 10000, 0, 0.
     model = make_model([make_node("S", kind="SERVICE", service_weight=1)])
@@ -108,8 +131,12 @@ def test_unchanged_counterfactual_is_identical(flood):
         {"id": "SAME-VALUE", "modifications": [
             {"op": "change_event", "event_id": "FLOOD-01", "changes": {"remaining_capacity_bp": 0}}]},
     ])
+    same, same_value = report.comparisons
+    # No declared interventions: identical run identity. A declared (no-op) change is an intervention and
+    # enters the run_id (§17.3), but the simulated output is identical.
+    assert same.counterfactual_run_id == same.baseline_run_id == report.baseline_run_id
+    assert same_value.counterfactual_run_id != report.baseline_run_id
     for c in report.comparisons:
-        assert c.counterfactual_run_id == c.baseline_run_id == report.baseline_run_id
         assert c.counterfactual_result_hash == c.baseline_result_hash
         assert (c.avoided_service_loss, c.absolute_service_loss_difference, c.outcome) == (0, 0, "UNCHANGED")
         assert c.avoided_failed_service_steps == 0
@@ -131,7 +158,8 @@ def test_provenance_links(flood):
     c = one(model, scenario, {"op": "remove_event", "event_id": "FLOOD-01"}, cf_id="NO-FLOOD")
     graph = validate_model(model)
     baseline = analyze_run(graph, parse_scenario(scenario, graph))
-    manual = analyze_run(graph, parse_scenario(dict(scenario, events=[]), graph))
+    manual = analyze_run(graph, parse_scenario(dict(scenario, events=[]), graph),
+                         [{"op": "remove_event", "event_id": "FLOOD-01"}])
     assert (c.baseline_run_id, c.baseline_result_hash) == (baseline.run_id, baseline.result_hash)
     assert (c.counterfactual_run_id, c.counterfactual_result_hash) == (manual.run_id, manual.result_hash)
     out = c.to_canonical()

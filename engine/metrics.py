@@ -26,7 +26,7 @@ from engine.graph import DependencyGraph
 from engine.model import BP_MAX, NodeKind
 from engine.provenance import OperatingState
 from engine.scenario import Scenario
-from engine.identity import result_hash as _result_hash, run_id as _run_id
+from engine.identity import model_id as _model_id, result_hash as _result_hash, run_id as _run_id
 from engine.simulation import RESULT_LABEL, SimulationResult, simulate
 
 SERVICE_KINDS = (NodeKind.SERVICE, NodeKind.FACILITY)
@@ -77,11 +77,17 @@ class ServiceMetrics:
 
 def _check_result(graph: DependencyGraph, result: SimulationResult) -> None:
     issues = []
+    if result.model_id != _model_id(graph):
+        issues.append(ValidationIssue("result.model_id", "model_mismatch",
+                                      f"result was produced by {result.model_id}, not by this model "
+                                      f"({_model_id(graph)})"))
     expected = sorted(graph.nodes)
     if [s.step for s in result.steps] != list(range(result.horizon_steps + 1)):
         issues.append(ValidationIssue("result.steps", "incomplete_result",
                                       f"expected steps 0..{result.horizon_steps} in order"))
     for snapshot in result.steps:
+        if issues:
+            break
         if [state.node_id for state in snapshot.nodes] != expected:
             issues.append(ValidationIssue(f"result.steps[{snapshot.step}].nodes", "model_mismatch",
                                           "snapshot nodes do not match the model's nodes"))
@@ -148,8 +154,11 @@ class AnalyzedRun:
         }
 
 
-def analyze_run(graph: DependencyGraph, scenario: Scenario) -> AnalyzedRun:
-    """Simulate, then compute metrics from the committed snapshots."""
+def analyze_run(graph: DependencyGraph, scenario: Scenario, interventions: Any = ()) -> AnalyzedRun:
+    """Simulate, then compute metrics from the committed snapshots.
+
+    `interventions` is the declared list of changes that produced (graph, scenario) from a baseline;
+    it only enters the run_id (§17.3)."""
     result = simulate(graph, scenario)
-    return AnalyzedRun(_run_id(graph, scenario), _result_hash(result), graph, scenario, result,
+    return AnalyzedRun(_run_id(graph, scenario, interventions), _result_hash(result), graph, scenario, result,
                        compute_service_metrics(graph, result))

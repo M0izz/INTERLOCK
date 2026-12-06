@@ -3,11 +3,10 @@
 Infrastructure Resilience Intelligence Platform, built around an independent
 simulation engine with a FastAPI backend and a React frontend.
 
-Status: backend foundation, engine simulation core (model validation, dependency
-evaluation, events and damage, backup, repairs, operating states, causal records),
-service-loss metrics, keystone discovery and counterfactual comparison in place.
-Not yet: intervention optimization (M10), evidence and uncertainty analysis (M11),
-run hashes beyond run/result IDs, `scripts/verify`.
+Status: engine milestones 2–11 implemented (validation, dependency evaluation,
+events, backup, repairs, causal records, service-loss metrics, keystone discovery,
+counterfactuals, intervention optimization, evidence coverage) and exposed through
+`/api/v1`; the frontend drives every analysis through the API. Not yet: `scripts/verify` (§21).
 
 ## Structure
 
@@ -72,11 +71,19 @@ Owner decisions applied where SEMANTICS.md leaves details open:
   `F(t)` = FAILED services, `first_recovery_step` per service and `full_recovery_step`. Integers only.
 - Keystone (§16): `K_i = L_i - L_baseline`, where the outage of node i is a TEMPORARY 0 bp effect
   for steps 1..T (repairs cannot undo it; step 0 unchanged). Ranked by K descending, then node ID.
-  `K_i >= 0` under v1 rules; a negative value raises `KeystoneInvariantError`. Scenario-specific.
-- Counterfactuals (§15): explicit modifications (remove/change event, add/remove/change repair,
-  change backup endurance) applied to copies of the inputs. `avoided_service_loss = L_b - L_c`;
-  positive means the counterfactual did better. Different horizons, graphs, initial conditions or
-  service definitions are rejected. Model-based only.
+  Scores are signed (NEGATIVE / ZERO / POSITIVE) and never clamped: an outage can trigger a
+  downstream backup that beats a degraded primary. Scenario-specific.
+- Counterfactuals (§15): explicit modifications (add/remove/change event, add/remove/change repair,
+  change backup endurance on an existing backup) applied to copies of the inputs.
+  `avoided_service_loss = L_b - L_c`; positive means the counterfactual did better. Different
+  horizons, graphs, initial conditions or service definitions are rejected. Model-based only.
+- Optimization (§14.1): exhaustive search over at most 12 candidates (REPAIR, BACKUP_ENDURANCE_EXTENSION)
+  under an integer budget; objective `(L_total, failed-service steps)`, ties by cost, count, sorted IDs.
+- Evidence (§20A): optional register of claims (VERIFIED needs references) and gaps
+  (NO_RECORD, COLLECTION_FAILED, OUT_OF_SCOPE, NOT_OBSERVED_IN_WINDOW). Missing evidence is never
+  treated as absence; uncertainty is reported as UNQUANTIFIED.
+- Identity (§17.3): `model_id`, `run_id` (model, scenario, configuration, interventions, semantics
+  version) and `result_hash`, SHA-256 over canonical JSON, no timestamps.
 
 ## API
 
@@ -84,14 +91,31 @@ Owner decisions applied where SEMANTICS.md leaves details open:
 |---|---|---|
 | GET | `/api/health` | API status and version, plus whether the `engine` package imports (`status` is `degraded` if it does not) |
 | GET | `/api/v1` | API name and version; v1 resources are mounted under `/api/v1/` |
+| GET | `/api/v1/engine` | Engine readiness: validates and simulates a one-node model through the engine |
+| GET | `/api/v1/examples/flood-cascade` | Synthetic §18 example inputs (model, scenario, evidence, counterfactuals, optimization) |
+| POST | `/api/v1/models/validate` | `{model}` → model_id, evaluation order |
+| POST | `/api/v1/simulations` | `{model, scenario, evidence?}` → full result, metrics, identities, evidence summary |
+| POST | `/api/v1/metrics` | same input → §13 metrics only |
+| POST | `/api/v1/keystone` | `+ node_ids?` → keystone ranking |
+| POST | `/api/v1/counterfactuals` | `+ counterfactuals: [{id, modifications}]` → comparisons |
+| POST | `/api/v1/optimizations` | `+ budget, candidates` → optimization report |
+| POST | `/api/v1/evidence` | `+ intervention_ids?, include_sensitivity?` → coverage (and sensitivity) |
 | GET | `/api/docs` | Interactive OpenAPI docs (`/api/openapi.json`) |
 
-Errors always use `{"error": {"code", "message", "details"}}`; validation errors return 422 with per-field `details`.
+Errors always use `{"error": {"code", "message", "details"}}`. Request-shape errors are 422 `validation_error`;
+engine rejections are 422 (`model_validation_error`, `scenario_validation_error`, `evidence_validation_error`,
+`analysis_input_error`, `incompatible_comparison`, `unexplained_transition`) with `details: [{path, code, message}]`;
+an unimportable engine is 503 `engine_unavailable`; any other engine exception is logged and returned as 500.
 
 ## Test
 
 ```bash
 pytest                                 # all Python tests, from the repo root
 pytest tests/engine                    # engine only, no API or database
-cd frontend && yarn typecheck
+cd frontend && yarn typecheck && yarn build
 ```
+
+Verification used for milestones 7–12: `pytest` (engine, backend, adversarial and isolation
+tests), the same suite in a fresh venv with `pip install -r requirements-dev.txt -e .`, a
+mutation run (each deliberate fault must fail a test), and HTTP calls against the running
+backend (`/api/health`, `/api/v1/engine`, simulation, counterfactual and optimizer requests).

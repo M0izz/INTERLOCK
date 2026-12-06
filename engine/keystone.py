@@ -15,9 +15,11 @@ rules and delays. All other events and repairs are kept.
 Eligibility: every node of the model, or an explicit non-empty list of known,
 unique node IDs. Results are specific to this model and scenario.
 
-Under the v1 rules a node outage cannot raise any capacity, so K_i >= 0. A
-negative score is an invariant violation and raises KeystoneInvariantError;
-it is never clamped. Scores are classified ZERO or POSITIVE.
+Scores may be negative, zero or positive and are never clamped. A negative
+score is valid: an outage can push a downstream backup into supplying more
+than a degraded primary would (e.g. primary 9200 bp >= threshold 9000 keeps
+the backup in STANDBY; an outage drops supply to 0 and the 10000 bp backup
+activates). Classes: NEGATIVE (K < 0), ZERO, POSITIVE (K > 0).
 
 Ranking: descending K_i, then ascending node ID; ranks are 1..n, one per node.
 """
@@ -25,7 +27,7 @@ Ranking: descending K_i, then ascending node ID; ranks are 1..n, one per node.
 from dataclasses import dataclass, replace
 from typing import Any
 
-from engine.errors import AnalysisInputError, KeystoneInvariantError, ValidationIssue
+from engine.errors import AnalysisInputError, ValidationIssue
 from engine.graph import DependencyGraph
 from engine.metrics import AnalyzedRun, analyze_run
 from engine.scenario import DamageEvent, DamageMode, Scenario
@@ -43,7 +45,7 @@ class KeystoneEntry:
     node_id: str
     node_kind: str
     impact_score: int  # K_i, weight·bp
-    impact_class: str  # "POSITIVE" or "ZERO"
+    impact_class: str  # "NEGATIVE", "ZERO" or "POSITIVE"
     baseline_total_service_loss: int
     comparison_total_service_loss: int
     injected_event_id: str
@@ -124,16 +126,12 @@ def keystone_analysis(graph: DependencyGraph, scenario: Scenario, node_ids: Any 
     for node_id in candidates:
         run = analyze_run(graph, outage_scenario(scenario, node_id))
         score = run.metrics.total_service_loss - base_loss
-        if score < 0:
-            raise KeystoneInvariantError(
-                f"outage of {node_id!r} lowered cumulative service loss ({run.metrics.total_service_loss} < "
-                f"{base_loss}); v1 semantics guarantee K_i >= 0, so this indicates an engine defect")
         scored.append((score, node_id, run))
     scored.sort(key=lambda item: (-item[0], item[1]))
     entries = tuple(
         KeystoneEntry(
             rank=rank, node_id=node_id, node_kind=graph.nodes[node_id].kind.value, impact_score=score,
-            impact_class="POSITIVE" if score > 0 else "ZERO", baseline_total_service_loss=base_loss,
+            impact_class="POSITIVE" if score > 0 else "NEGATIVE" if score < 0 else "ZERO", baseline_total_service_loss=base_loss,
             comparison_total_service_loss=run.metrics.total_service_loss,
             injected_event_id=OUTAGE_EVENT_PREFIX + node_id, comparison_run_id=run.run_id,
             comparison_result_hash=run.result_hash,
