@@ -134,7 +134,8 @@ function CapacityAndLossCharts({ sim }: { sim: SimulationResponse }) {
               );
             })}
             {sim.metrics.steps.map((m, idx) => {
-              const cx = xForIdx(idx);
+              const stepIdx = steps.indexOf(m.step);
+              const cx = xForIdx(stepIdx >= 0 ? stepIdx : idx);
               const barW = Math.min(36, Math.max(16, plotW / (steps.length * 1.8)));
               const barH = (m.service_loss / maxLoss) * plotH;
               const y = padT + plotH - barH;
