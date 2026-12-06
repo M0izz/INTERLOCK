@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ApiError, apiGet, apiPost } from "../lib/api";
 import type {
   CounterfactualReport,
@@ -9,7 +9,6 @@ import type {
   SimulationResponse,
 } from "../lib/types";
 
-// Shared editable inputs (JSON text) and the latest backend responses. Nothing here computes results.
 export type InputKey = "model" | "scenario" | "evidence" | "counterfactuals" | "optimization";
 
 export interface Results {
@@ -23,18 +22,16 @@ export interface Results {
 interface WorkspaceValue {
   texts: Record<InputKey, string>;
   setText: (key: InputKey, value: string) => void;
-  exampleState: "loading" | "loaded" | "failed";
-  exampleError: string | null;
-  loadExample: () => void;
   results: Results;
   setResult: <K extends keyof Results>(key: K, value: Results[K]) => void;
+  exampleState: "loading" | "loaded" | "failed";
+  exampleError: string | null;
+  reloadExample: () => void;
 }
 
+const STORAGE_KEY = "interlock.workspace.inputs.v1";
 const EMPTY: Record<InputKey, string> = { model: "", scenario: "", evidence: "", counterfactuals: "", optimization: "" };
 
-const STORAGE_KEY = "interlock.workspace.inputs.v1";
-
-// Editor text survives page reloads within the browser tab; results are always re-requested from the backend.
 function storedTexts(): Record<InputKey, string> | null {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
@@ -46,29 +43,44 @@ function storedTexts(): Record<InputKey, string> | null {
   }
 }
 
-const Ctx = createContext<WorkspaceValue | null>(null);
-
-export class InputParseError extends Error {}
-
-// Parse one editor's JSON; an empty evidence editor means "no register".
-export function parseInput(texts: Record<InputKey, string>, key: InputKey): unknown {
-  const text = texts[key].trim();
-  if (key === "evidence" && text === "") return null;
-  try {
-    return JSON.parse(text);
-  } catch (err) {
-    throw new InputParseError(`${key} is not valid JSON: ${(err as Error).message}`);
-  }
-}
+const WorkspaceContext = createContext<WorkspaceValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(storedTexts);
-  const [texts, setTexts] = useState(initial ?? EMPTY);
+  const [texts, setTexts] = useState<Record<InputKey, string>>(() => initial ?? EMPTY);
+  const [results, setResults] = useState<Results>({});
   const [exampleState, setExampleState] = useState<WorkspaceValue["exampleState"]>(initial ? "loaded" : "loading");
   const [exampleError, setExampleError] = useState<string | null>(null);
-  const [results, setResults] = useState<Results>({});
 
-const loadExample = useCallback(() => {
+  const runAll = useCallback(
+    (model: unknown, scenario: unknown, evidence: unknown, counterfactuals: unknown, optimization: unknown) => {
+      const optObj = (optimization ?? {}) as { budget?: unknown; candidates?: unknown };
+      Promise.allSettled([
+        apiPost<SimulationResponse>("/api/v1/simulations", { model, scenario, evidence }),
+        apiPost<KeystoneReport>("/api/v1/keystone", { model, scenario, evidence }),
+        apiPost<EvidenceResponse>("/api/v1/evidence", { model, scenario, evidence, include_sensitivity: true }),
+        apiPost<CounterfactualReport>("/api/v1/counterfactuals", { model, scenario, evidence, counterfactuals }),
+        apiPost<OptimizationReport>("/api/v1/optimizations", {
+          model,
+          scenario,
+          evidence,
+          budget: optObj.budget,
+          candidates: optObj.candidates,
+        }),
+      ]).then(([sim, key, ev, cf, opt]) => {
+        setResults({
+          simulation: sim.status === "fulfilled" ? sim.value : undefined,
+          keystone: key.status === "fulfilled" ? key.value : undefined,
+          evidence: ev.status === "fulfilled" ? ev.value : undefined,
+          counterfactuals: cf.status === "fulfilled" ? cf.value : undefined,
+          optimization: opt.status === "fulfilled" ? opt.value : undefined,
+        });
+      });
+    },
+    [],
+  );
+
+  const loadExample = useCallback(() => {
     setExampleState("loading");
     apiGet<ExampleResponse>("/api/v1/examples/flood-cascade")
       .then((ex) => {
@@ -83,50 +95,31 @@ const loadExample = useCallback(() => {
         setResults({});
         setExampleState("loaded");
         setExampleError(null);
-
-        Promise.allSettled([
-          apiPost<SimulationResponse>("/api/v1/simulations", {
-            model: ex.model,
-            scenario: ex.scenario,
-          }),
-          apiPost<KeystoneReport>("/api/v1/keystone", {
-            model: ex.model,
-            scenario: ex.scenario,
-          }),
-          apiPost<EvidenceResponse>("/api/v1/evidence", {
-            model: ex.model,
-            scenario: ex.scenario,
-            evidence: ex.evidence,
-          }),
-          apiPost<CounterfactualReport>("/api/v1/counterfactuals", {
-            model: ex.model,
-            scenario: ex.scenario,
-            counterfactuals: ex.counterfactuals,
-          }),
-          apiPost<OptimizationReport>("/api/v1/optimizations", {
-            model: ex.model,
-            scenario: ex.scenario,
-            optimization: ex.optimization,
-          }),
-        ]).then(([sim, key, ev, cf, opt]) => {
-          setResults({
-            simulation: sim.status === "fulfilled" ? sim.value : undefined,
-            keystone: key.status === "fulfilled" ? key.value : undefined,
-            evidence: ev.status === "fulfilled" ? ev.value : undefined,
-            counterfactuals: cf.status === "fulfilled" ? cf.value : undefined,
-            optimization: opt.status === "fulfilled" ? opt.value : undefined,
-          });
-        });
+        runAll(ex.model, ex.scenario, ex.evidence, ex.counterfactuals, ex.optimization);
       })
       .catch((err: unknown) => {
         setExampleState("failed");
         setExampleError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
       });
-  }, []);
+  }, [runAll]);
 
   useEffect(() => {
-    if (!initial) loadExample();
-  }, [initial, loadExample]);
+    if (!initial) {
+      loadExample();
+      return;
+    }
+    try {
+      runAll(
+        JSON.parse(initial.model),
+        JSON.parse(initial.scenario),
+        JSON.parse(initial.evidence),
+        JSON.parse(initial.counterfactuals),
+        JSON.parse(initial.optimization),
+      );
+    } catch {
+      loadExample();
+    }
+  }, [initial, loadExample, runAll]);
 
   useEffect(() => {
     if (exampleState !== "loaded" || texts.model.trim() === "") return;
@@ -137,23 +130,25 @@ const loadExample = useCallback(() => {
     }
   }, [texts, exampleState]);
 
-  const value = useMemo<WorkspaceValue>(
-    () => ({
-      texts,
-      setText: (key, v) => setTexts((prev) => ({ ...prev, [key]: v })),
-      exampleState,
-      exampleError,
-      loadExample,
-      results,
-      setResult: (key, v) => setResults((prev) => ({ ...prev, [key]: v })),
-    }),
-    [texts, exampleState, exampleError, loadExample, results],
+  const setText = useCallback((key: InputKey, value: string) => {
+    setTexts((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const setResult = useCallback(<K extends keyof Results>(key: K, value: Results[K]) => {
+    setResults((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  return (
+    <WorkspaceContext.Provider
+      value={{ texts, setText, results, setResult, exampleState, exampleError, reloadExample: loadExample }}
+    >
+      {children}
+    </WorkspaceContext.Provider>
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function useWorkspace(): WorkspaceValue {
-  const v = useContext(Ctx);
-  if (!v) throw new Error("useWorkspace must be used inside WorkspaceProvider");
-  return v;
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error("useWorkspace must be used inside WorkspaceProvider");
+  return ctx;
 }
