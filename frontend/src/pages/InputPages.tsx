@@ -2,8 +2,9 @@ import { useMemo, useState } from "react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { ErrorPanel, Identity, JsonEditor, Kpis, ResultLabel, RunButton, Table, show } from "../components/ui/Engine";
+import { SYNTHETIC_LABEL } from "../components/ui/SyntheticBadge";
 import { ApiError, apiPost } from "../lib/api";
-import { SYNTHETIC_LABEL, type ModelValidationResponse } from "../lib/types";
+import type { ModelValidationResponse } from "../lib/types";
 import { useWorkspace } from "../state/Workspace";
 
 interface ModelNode {
@@ -40,7 +41,14 @@ interface ScenarioRepair {
   target_id?: string;
   start_step?: number;
   duration_steps?: number;
+  restoration_capacity_bp?: number;
+  cost?: number;
   [key: string]: unknown;
+}
+
+function fmtPct(bp?: number | null): string {
+  if (bp === undefined || bp === null) return "—";
+  return `${Math.round(bp / 100)}% (${bp} bp)`;
 }
 
 function safeParse<T>(raw: string): { ok: true; data: T } | { ok: false; error: string } {
@@ -51,7 +59,15 @@ function safeParse<T>(raw: string): { ok: true; data: T } | { ok: false; error: 
   }
 }
 
-function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] }) {
+export function TopologyDag({
+  nodes,
+  edges,
+  liveStates,
+}: {
+  nodes: ModelNode[];
+  edges: ModelEdge[];
+  liveStates?: Record<string, { capacity_bp: number; operating_state: string }>;
+}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const layout = useMemo(() => {
@@ -91,8 +107,8 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
       columns.get(col)!.push(n);
     });
 
-    const colW = 190;
-    const rowH = 96;
+    const colW = 195;
+    const rowH = 102;
     const positions = new Map<string, { x: number; y: number }>();
     let maxCol = 0;
     let maxRow = 1;
@@ -102,36 +118,50 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
       maxRow = Math.max(maxRow, colNodes.length);
       colNodes.forEach((n, rowIdx) => {
         positions.set(n.id, {
-          x: 24 + col * colW,
-          y: 24 + rowIdx * rowH,
+          x: 20 + col * colW,
+          y: 20 + rowIdx * rowH,
         });
       });
     });
 
     return {
       positions,
-      width: Math.max(640, (maxCol + 1) * colW + 40),
-      height: Math.max(150, maxRow * rowH + 36),
+      width: Math.max(660, (maxCol + 1) * colW + 30),
+      height: Math.max(150, maxRow * rowH + 30),
     };
   }, [nodes, edges]);
 
   if (nodes.length === 0) return null;
 
-  const nodeW = 144;
-  const nodeH = 62;
+  const nodeW = 152;
+  const nodeH = 68;
   const selectedNode = nodes.find((n) => n.id === selectedId) ?? null;
 
+  const stateColor = (st?: string) => {
+    if (st === "FAILED") return "var(--color-critical, #ef4444)";
+    if (st === "DEGRADED") return "var(--color-warning, #f59e0b)";
+    return "var(--color-healthy, #10b981)";
+  };
+
   return (
-    <div style={{ margin: "1rem 0", border: "1px solid var(--border, #2c3135)", borderRadius: "8px", padding: "0.75rem", background: "var(--surface-2, #14171a)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-        <strong>Infrastructure Dependency Graph (Click a node to inspect)</strong>
-        <span style={{ fontSize: "0.82rem", opacity: 0.75 }}>{nodes.length} nodes · {edges.length} edges</span>
+    <div
+      style={{
+        margin: "0.75rem 0",
+        border: "1px solid var(--color-border)",
+        borderRadius: "var(--radius-md, 8px)",
+        padding: "0.85rem",
+        background: "var(--color-surface-2)",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
+        <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>Dependency Topology (Click node for specs)</span>
+        <span className="muted" style={{ fontSize: "0.8rem" }}>{nodes.length} nodes · {edges.length} links</span>
       </div>
       <div style={{ overflowX: "auto" }}>
         <svg width={layout.width} height={layout.height} style={{ display: "block" }}>
           <defs>
             <marker id="dag-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
-              <path d="M0,0 L0,6 L7,3 z" fill="#00a67d" />
+              <path d="M0,0 L0,6 L7,3 z" fill="var(--color-accent, #3b82f6)" />
             </marker>
           </defs>
           {edges.map((e, i) => {
@@ -147,8 +177,8 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
             const delay = e.propagation_delay_steps ?? 0;
             return (
               <g key={`${e.source_id}-${e.target_id}-${i}`}>
-                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#00a67d" strokeWidth="1.75" markerEnd="url(#dag-arrow)" />
-                <text x={midX} y={midY} textAnchor="middle" fontSize="10" fill="#9aa4ad">
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--color-accent, #3b82f6)" strokeWidth="1.75" markerEnd="url(#dag-arrow)" />
+                <text x={midX} y={midY} textAnchor="middle" fontSize="10" fill="var(--color-text-muted, #94a3b8)">
                   {e.rule_type ?? "dep"}{delay > 0 ? ` (+${delay}s)` : ""}
                 </text>
               </g>
@@ -158,7 +188,11 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
             const pos = layout.positions.get(n.id);
             if (!pos) return null;
             const isSelected = n.id === selectedId;
-            const capPct = Math.min(100, Math.round(((n.nominal_capacity_bp ?? 10000) / 10000) * 100));
+            const live = liveStates?.[n.id];
+            const capBp = live ? live.capacity_bp : (n.nominal_capacity_bp ?? 10000);
+            const capPct = Math.min(100, Math.max(0, Math.round((capBp / 10000) * 100)));
+            const barColor = stateColor(live?.operating_state);
+
             return (
               <g
                 key={n.id}
@@ -170,30 +204,42 @@ function TopologyDag({ nodes, edges }: { nodes: ModelNode[]; edges: ModelEdge[] 
                   width={nodeW}
                   height={nodeH}
                   rx="6"
-                  fill={isSelected ? "#1d2b28" : "#1c2024"}
-                  stroke={isSelected ? "#00a67d" : "#3a4046"}
-                  strokeWidth={isSelected ? "2" : "1"}
+                  fill="var(--color-surface-1, #0f172a)"
+                  stroke={isSelected ? "var(--color-accent, #3b82f6)" : barColor}
+                  strokeWidth={isSelected ? "2" : "1.25"}
                 />
-                <text x="10" y="19" fontSize="12" fontWeight="700" fill="#f0f4f8">
+                <text x="10" y="19" fontSize="12" fontWeight="700" fill="var(--color-text, #f8fafc)">
                   {n.id}
                 </text>
-                <text x="10" y="34" fontSize="10.5" fill="#9aa4ad">
+                <text x={nodeW - 10} y="19" textAnchor="end" fontSize="10.5" fontWeight="600" fill={barColor}>
+                  {capPct}%
+                </text>
+                <text x="10" y="35" fontSize="10.5" fill="var(--color-text-muted, #94a3b8)">
                   {n.name ?? n.kind ?? "node"}
                 </text>
-                <rect x="10" y="44" width={nodeW - 20} height="6" rx="3" fill="#2c3135" />
-                <rect x="10" y="44" width={((nodeW - 20) * capPct) / 100} height="6" rx="3" fill="#00a67d" />
+                <rect x="10" y="47" width={nodeW - 20} height="6" rx="3" fill="var(--color-border, #334155)" />
+                <rect x="10" y="47" width={((nodeW - 20) * capPct) / 100} height="6" rx="3" fill={barColor} />
               </g>
             );
           })}
         </svg>
       </div>
       {selectedNode && (
-        <div style={{ marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid #2c3135", fontSize: "0.85rem", display: "flex", gap: "1.25rem", flexWrap: "wrap" }}>
-          <span><strong>ID:</strong> {selectedNode.id}</span>
-          <span><strong>Name:</strong> {selectedNode.name ?? "—"}</span>
+        <div
+          style={{
+            marginTop: "0.65rem",
+            paddingTop: "0.65rem",
+            borderTop: "1px solid var(--color-border)",
+            fontSize: "0.85rem",
+            display: "flex",
+            gap: "1.25rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <span><strong>Node:</strong> {selectedNode.id} ({selectedNode.name ?? "—"})</span>
           <span><strong>Kind:</strong> {selectedNode.kind ?? "—"}</span>
-          <span><strong>Nominal Capacity:</strong> {selectedNode.nominal_capacity_bp ?? "—"} bp</span>
-          <span><strong>Threshold:</strong> {selectedNode.operating_threshold_bp ?? "—"} bp</span>
+          <span><strong>Nominal:</strong> {fmtPct(selectedNode.nominal_capacity_bp)}</span>
+          <span><strong>Threshold:</strong> {fmtPct(selectedNode.operating_threshold_bp)}</span>
           <span><strong>Backup:</strong> {selectedNode.backup_enabled ? "Enabled" : "None"}</span>
         </div>
       )}
@@ -239,18 +285,6 @@ export function InfrastructurePage() {
       >
         <ErrorPanel error={error} />
 
-        {report && (
-          <div style={{ marginBottom: "1rem" }}>
-            <ResultLabel label={SYNTHETIC_LABEL} />
-            <Identity
-              items={[
-                ["Model ID", report.model_id],
-                ["Evaluation Order", report.evaluation_order.join(" → ")],
-              ]}
-            />
-          </div>
-        )}
-
         <Kpis
           items={[
             { label: "Nodes", value: nodes.length, testId: "kpi-node-count" },
@@ -260,19 +294,36 @@ export function InfrastructurePage() {
         />
 
         <TopologyDag nodes={nodes} edges={edges} />
+
+        {report && (
+          <details style={{ marginTop: "0.75rem" }}>
+            <summary style={{ cursor: "pointer", fontSize: "0.84rem", fontWeight: 600 }}>
+              Validation Provenance ({report.evaluation_order.join(" → ")})
+            </summary>
+            <div style={{ marginTop: "0.5rem" }}>
+              <ResultLabel label={SYNTHETIC_LABEL} />
+              <Identity
+                items={[
+                  ["Model ID", report.model_id],
+                  ["Evaluation Order", report.evaluation_order.join(" → ")],
+                ]}
+              />
+            </div>
+          </details>
+        )}
       </Panel>
 
       <Panel title="Infrastructure Nodes" testId="model-nodes-panel">
         <Table
           testId="model-nodes-table"
-          head={["ID", "Name", "Kind", "Nominal (bp)", "Threshold (bp)", "Backup"]}
+          head={["ID", "Name", "Kind", "Nominal Capacity", "Operating Threshold", "Backup"]}
           rows={nodes.map((n) => [
             <strong key="id">{n.id}</strong>,
             show(n.name ?? null),
             show(n.kind ?? null),
-            show(n.nominal_capacity_bp ?? null),
-            show(n.operating_threshold_bp ?? null),
-            show(Boolean(n.backup_enabled)),
+            fmtPct(n.nominal_capacity_bp),
+            fmtPct(n.operating_threshold_bp),
+            n.backup_enabled ? "Enabled" : "None",
           ])}
         />
       </Panel>
@@ -282,7 +333,7 @@ export function InfrastructurePage() {
           testId="model-edges-table"
           head={["Source → Target", "Rule Type", "Propagation Delay"]}
           rows={edges.map((e) => [
-            <code key="edge">{e.source_id} → {e.target_id}</code>,
+            <strong key="edge">{e.source_id} → {e.target_id}</strong>,
             show(e.rule_type ?? null),
             `${e.propagation_delay_steps ?? 0} steps`,
           ])}
@@ -300,6 +351,15 @@ export function InfrastructurePage() {
     </div>
   );
 }
+
+const controlStyle = {
+  background: "var(--color-surface-1)",
+  color: "var(--color-text)",
+  border: "1px solid var(--color-border)",
+  borderRadius: "var(--radius-sm, 6px)",
+  padding: "0.35rem 0.5rem",
+  fontSize: "0.85rem",
+};
 
 export function ScenariosPage() {
   const { texts, setText } = useWorkspace();
@@ -366,19 +426,27 @@ export function ScenariosPage() {
             const targets = Array.isArray(ev.target_ids) ? ev.target_ids.join(", ") : "—";
             const remCap = ev.damage_effect?.remaining_capacity_bp;
             return (
-              <div key={ev.id ?? idx} style={{ border: "1px solid #2c3135", borderRadius: "8px", padding: "0.75rem", background: "#14171a" }}>
+              <div
+                key={ev.id ?? idx}
+                style={{
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "var(--radius-md, 8px)",
+                  padding: "0.85rem",
+                  background: "var(--color-surface-2)",
+                }}
+              >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong>{ev.id ?? `Event #${idx + 1}`}</strong>
                   <button type="button" className="button" style={{ padding: "0.2rem 0.5rem", fontSize: "0.75rem" }} onClick={() => removeEvent(idx)}>
                     Remove
                   </button>
                 </div>
-                <p style={{ margin: "0.4rem 0 0", fontSize: "0.85rem", opacity: 0.9 }}>
-                  Targets: <code>{targets}</code> · Start: <strong>t={ev.start_step ?? 0}</strong> ({ev.duration_steps ?? 1} steps)
+                <p style={{ margin: "0.45rem 0 0", fontSize: "0.85rem" }}>
+                  Targets: <strong>{targets}</strong> · Starts at <strong>t={ev.start_step ?? 0}</strong> ({ev.duration_steps ?? 1} steps)
                 </p>
-                <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", opacity: 0.85 }}>
-                  Mode: <code>{ev.damage_mode ?? "TEMPORARY"}</code>
-                  {remCap !== undefined ? ` · Remaining: ${remCap} bp` : ""}
+                <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
+                  {ev.damage_mode ?? "TEMPORARY"}
+                  {remCap !== undefined ? ` · Remaining capacity: ${fmtPct(remCap)}` : ""}
                 </p>
               </div>
             );
@@ -386,23 +454,34 @@ export function ScenariosPage() {
         </div>
 
         {parsedScenario.ok && (
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", padding: "0.75rem", border: "1px dashed #3a4046", borderRadius: "8px" }}>
-            <input value={newTarget} onChange={(e) => setNewTarget(e.target.value)} placeholder="Target Node ID" style={{ width: "110px" }} />
-            <label style={{ fontSize: "0.8rem" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: "0.6rem",
+              flexWrap: "wrap",
+              alignItems: "center",
+              padding: "0.75rem",
+              border: "1px dashed var(--color-border)",
+              borderRadius: "var(--radius-md, 8px)",
+              background: "var(--color-surface-2)",
+            }}
+          >
+            <input value={newTarget} onChange={(e) => setNewTarget(e.target.value)} placeholder="Target Node" style={{ ...controlStyle, width: "110px" }} />
+            <label style={{ fontSize: "0.82rem" }}>
               Start:{" "}
-              <input type="number" min={0} value={newStartStep} onChange={(e) => setNewStartStep(Number(e.target.value))} style={{ width: "64px" }} />
+              <input type="number" min={0} value={newStartStep} onChange={(e) => setNewStartStep(Number(e.target.value))} style={{ ...controlStyle, width: "64px" }} />
             </label>
-            <label style={{ fontSize: "0.8rem" }}>
+            <label style={{ fontSize: "0.82rem" }}>
               Duration:{" "}
-              <input type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} style={{ width: "64px" }} />
+              <input type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} style={{ ...controlStyle, width: "64px" }} />
             </label>
-            <select value={newMode} onChange={(e) => setNewMode(e.target.value as "TEMPORARY" | "PERSISTENT")}>
+            <select value={newMode} onChange={(e) => setNewMode(e.target.value as "TEMPORARY" | "PERSISTENT")} style={controlStyle}>
               <option value="TEMPORARY">TEMPORARY</option>
               <option value="PERSISTENT">PERSISTENT</option>
             </select>
-            <label style={{ fontSize: "0.8rem" }}>
+            <label style={{ fontSize: "0.82rem" }}>
               Remaining bp:{" "}
-              <input type="number" min={0} max={10000} step={500} value={newRemainingCap} onChange={(e) => setNewRemainingCap(Number(e.target.value))} style={{ width: "90px" }} />
+              <input type="number" min={0} max={10000} step={500} value={newRemainingCap} onChange={(e) => setNewRemainingCap(Number(e.target.value))} style={{ ...controlStyle, width: "90px" }} />
             </label>
             <button type="button" className="button" onClick={addEvent}>+ Add Shock Event</button>
           </div>
@@ -413,13 +492,14 @@ export function ScenariosPage() {
         <Panel title="Scheduled Repairs" testId="scenario-repairs-panel">
           <Table
             testId="scenario-repairs-table"
-            head={["ID", "Target", "Start Step", "Duration", "Details"]}
+            head={["ID", "Target", "Start Step", "Duration", "Restored Capacity", "Cost"]}
             rows={repairs.map((r, i) => [
-              <code key="id">{r.id ?? `REP-${i + 1}`}</code>,
-              <code key="t">{String(r.target_id ?? "—")}</code>,
+              <strong key="id">{r.id ?? `REP-${i + 1}`}</strong>,
+              String(r.target_id ?? "—"),
               show(r.start_step ?? null),
-              show(r.duration_steps ?? null),
-              JSON.stringify(r),
+              r.duration_steps !== undefined ? `${r.duration_steps} steps` : "—",
+              fmtPct(r.restoration_capacity_bp),
+              r.cost !== undefined ? String(r.cost) : "—",
             ])}
           />
         </Panel>
