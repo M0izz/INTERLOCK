@@ -11,6 +11,21 @@ import type {
 
 export type InputKey = "model" | "scenario" | "evidence" | "counterfactuals" | "optimization";
 
+export class InputParseError extends Error {
+  constructor(public readonly inputKey: InputKey, message: string) {
+    super(`Invalid JSON in ${inputKey}: ${message}`);
+    this.name = "InputParseError";
+  }
+}
+
+export function parseInput(key: InputKey, raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new InputParseError(key, err instanceof Error ? err.message : String(err));
+  }
+}
+
 export interface Results {
   simulation?: SimulationResponse;
   keystone?: KeystoneReport;
@@ -26,6 +41,7 @@ interface WorkspaceValue {
   setResult: <K extends keyof Results>(key: K, value: Results[K]) => void;
   exampleState: "loading" | "loaded" | "failed";
   exampleError: string | null;
+  loadExample: () => void;
   reloadExample: () => void;
 }
 
@@ -140,7 +156,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceContext.Provider
-      value={{ texts, setText, results, setResult, exampleState, exampleError, reloadExample: loadExample }}
+      value={{ texts, setText, results, setResult, exampleState, exampleError, loadExample, reloadExample: loadExample }}
     >
       {children}
     </WorkspaceContext.Provider>
