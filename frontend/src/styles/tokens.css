@@ -1,100 +1,83 @@
-/* INTERLOCK design tokens. Every colour, size and duration used by the UI comes from here. */
+/* INTERLOCK design tokens. Every colour, size and duration used by the UI lives here. */
 :root {
-  /* Surfaces */
-  --color-page: #0b111e;
-  --color-sidebar: #070c15;
-  --color-header: #0b111e;
-  --color-panel: #0f172a;
-  --color-panel-raised: #131d2f;
-  --color-hover: #0d1624;
+  color-scheme: dark;
 
-  /* Borders */
-  --color-border: #1e293b;
-  --color-border-strong: #2e4162;
-
-  /* Text */
-  --color-text: #e2e8f0;
-  --color-text-muted: #8da2be;
-  --color-text-subtle: #64748b;
-  --color-text-strong: #ffffff;
+  /* Foundation */
+  --color-page: #07080d;
+  --color-navy: #0c1020;
+  --color-surface: #0c1020;
+  --color-surface-2: #11162a;
+  --color-surface-3: #171d35;
+  --color-border: #1b223c;
+  --color-border-strong: #283258;
 
   /* Accent */
-  --color-accent: #2563eb;
-  --color-accent-hover: #1d4ed8;
-  --color-accent-bright: #3b82f6;
-  --color-accent-subtle: #1e3a8a;
-  --color-focus: #60a5fa;
+  --color-accent: #344cff;
+  --color-accent-hover: #4a61ff;
+  --color-accent-soft: rgba(52, 76, 255, 0.14);
+  --color-accent-line: rgba(52, 76, 255, 0.5);
+  --color-ice: #85a4ff;
+  --color-ice-strong: #c3d2ff;
+  --color-focus: #85a4ff;
 
-  /* Status */
-  --color-ok-bg: #064e3b;
-  --color-ok-text: #a7f3d0;
-  --color-ok-dot: #10b981;
-  --color-checking-bg: #1e293b;
-  --color-checking-text: #94a3b8;
-  --color-checking-dot: #64748b;
-  --color-error-bg: #450a0a;
-  --color-error-text: #fecaca;
-  --color-error-dot: #ef4444;
-  --color-synthetic-bg: #172554;
-  --color-synthetic-text: #93c5fd;
-  --color-synthetic-border: #1e3a8a;
+  /* Text (AA on #07080D and #0C1020) */
+  --color-text: #ededf2;
+  --color-text-muted: #8f99ad;
+  --color-text-subtle: #5f6a84;
 
-  /* Typography */
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --text-display: 36px;
-  --text-h1: 28px;
-  --text-h2: 22px;
-  --text-h3: 18px;
-  --text-body: 14px;
-  --text-caption: 12px;
-  --text-micro: 11px;
-  --tracking-tight: -0.015em;
-  --tracking-wide: 0.05em;
-  --tracking-wider: 0.1em;
-  --leading-tight: 1.25;
+  /* Operational states */
+  --color-healthy: #00e599;
+  --color-healthy-bg: rgba(0, 229, 153, 0.1);
+  --color-warning: #ffb800;
+  --color-warning-bg: rgba(255, 184, 0, 0.1);
+  --color-critical: #ff4d4d;
+  --color-critical-bg: rgba(255, 77, 77, 0.1);
+
+  /* Type */
+  --font-sans: "Outfit Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --text-display: clamp(2.6rem, 6vw, 5rem);
+  --text-h1: clamp(1.6rem, 2.4vw, 2.1rem);
+  --text-h2: 1.05rem;
+  --text-h3: 1rem;
+  --text-body: 0.95rem;
+  --text-small: 0.85rem;
+  --text-mono: 0.75rem;
+  --text-micro: 0.68rem;
   --leading-body: 1.6;
+  --leading-tight: 1.1;
+  --tracking-overline: 0.16em;
 
-  /* Spacing */
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 24px;
-  --space-2xl: 32px;
-  --space-3xl: 48px;
+  /* Space (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
 
-  /* Radii */
-  --radius-sm: 3px;
+  /* Shape and depth */
+  --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-full: 9999px;
-
-  /* Shadows */
-  --shadow-subtle: 0 1px 2px 0 rgba(0, 0, 0, 0.2);
-  --shadow-panel: 0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px -1px rgba(0, 0, 0, 0.4);
-  --shadow-elevation: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 24px 60px -20px rgba(0, 0, 0, 0.8);
+  --glow-accent: 0 0 0 1px rgba(52, 76, 255, 0.55), 0 0 24px rgba(52, 76, 255, 0.35);
 
   /* Motion */
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --duration-fast: 150ms;
-  --duration-medium: 250ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur: 200ms;
+  --dur-slow: 360ms;
 
   /* Layout */
-  --sidebar-width: 260px;
-  --sidebar-width-collapsed: 68px;
-  --header-height: 56px;
-  --content-max-width: 1440px;
-
-  /* Layers */
-  --z-header: 30;
-  --z-backdrop: 40;
-  --z-drawer: 50;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --duration-fast: 0ms;
-    --duration-medium: 0ms;
-  }
+  --header-h: 52px;
+  --sidebar-w: 228px;
+  --sidebar-w-collapsed: 64px;
+  --content-max: 1480px;
 }

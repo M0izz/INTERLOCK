@@ -42,7 +42,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onCloseDrawer }: Sidebar
             <li key={section.id}>
               <NavLink
                 to={section.path}
-                end={section.path === "/"}
+                end={section.path === "/app"}
                 className="nav-item"
                 onClick={onCloseDrawer}
                 title={collapsed ? section.label : undefined}

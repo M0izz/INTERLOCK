@@ -7,7 +7,7 @@ export default function NotFound() {
     <div data-testid="page-not-found">
       <PageHeader eyebrow="Error 404" title="Page not found" description="This address does not match any INTERLOCK section." />
       <Panel>
-        <Link to="/" className="text-link" data-testid="not-found-home-link">
+        <Link to="/app" className="text-link" data-testid="not-found-home-link">
           Go to Overview
         </Link>
       </Panel>

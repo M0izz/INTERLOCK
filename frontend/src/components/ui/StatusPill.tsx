@@ -3,6 +3,7 @@ import type { ApiHealthState } from "../../hooks/useApiHealth";
 const LABELS: Record<ApiHealthState, string> = {
   checking: "Checking API…",
   online: "API online",
+  degraded: "Engine unavailable",
   unreachable: "API unreachable",
 };
 
