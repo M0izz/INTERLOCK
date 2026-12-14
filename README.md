@@ -1,8 +1,8 @@
-# INTERLOCK — Infrastructure Resilience Intelligence
+# INTERLOCK - Infrastructure Resilience Intelligence
 
 > **Understand the failure. Predict the cascade. Prevent the collapse.**
 >
-> INTERLOCK is a computational infrastructure resilience platform designed to model interconnected critical infrastructure, simulate cascading failures, evaluate recovery strategies, and identify interventions that can reduce systemic service disruption.
+> INTERLOCK is a computational infrastructure resilience platform designed to model interconnected critical infrastructure, simulate cascading failures, evaluate recovery strategies, and identify interventions that can reduce systemic service disruption. built for hackathon
 >
 > It transforms infrastructure dependencies into an executable system model — allowing engineers and researchers to investigate how localized disruptions propagate across interconnected services, where systemic vulnerabilities emerge, and which interventions produce the greatest measurable improvement.
 
